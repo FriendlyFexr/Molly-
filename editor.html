@@ -132,10 +132,11 @@ textarea{resize:vertical;min-height:58px}
     <div class="brand"><span class="mark"></span><h1>Brimstone <em>Lineup</em> Editor</h1></div>
     <div class="actions">
       <span id="status"></span>
-      <button class="btn" id="btnOpen" type="button">Open…</button>
-      <button class="btn primary" id="btnSave" type="button">Save</button>
-      <button class="btn" id="btnDownload" type="button" title="Download a copy of lineups.json">Download</button>
-      <button class="btn" id="btnCopy" type="button" title="Copy the JSON to the clipboard">Copy JSON</button>
+      <a class="btn" href="index.html" style="text-decoration:none" title="Back to the lineup viewer">← Viewer</a>
+      <button class="btn" id="btnImport" type="button" title="Import from a file or pasted JSON">Import…</button>
+      <button class="btn" id="btnExport" type="button" title="Download lineups.json">Export</button>
+      <button class="btn" id="btnCopy" type="button" title="Copy all lineups as JSON">Copy all</button>
+      <button class="btn danger" id="btnReset" type="button" title="Delete everything saved in this browser">Reset</button>
     </div>
   </header>
 
@@ -166,7 +167,6 @@ textarea{resize:vertical;min-height:58px}
   </main>
 </div>
 
-<input type="file" id="file" accept=".json,application/json" hidden>
 <div id="toast" role="status"></div>
 <datalist id="dlSites"><option value="A"><option value="B"><option value="C"><option value="Mid"></datalist>
 <datalist id="dlAgents"><option value="Brimstone"><option value="Viper"><option value="Phoenix"><option value="Sova"><option value="Killjoy"><option value="Raze"><option value="Gekko"><option value="KAY/O"></datalist>
@@ -200,8 +200,6 @@ function cueText(t){
   return `${Math.round(Math.abs(d) * 10) / 10}s ${d > 0 ? 'after' : 'before'} ${best.short} (${best.t}s mark)`;
 }
 const FALLBACK_MAPS = ['Abyss','Ascent','Bind','Breeze','Corrode','Fracture','Haven','Icebox','Lotus','Pearl','Split','Sunset'];
-const KNOWN = ['Map','Site','Name','Location','Duration','Wait','Origin','Note','Agent','Video','X','Y','OriginX','OriginY'];
-const JSON_TYPES = [{description:'JSON', accept:{'application/json':['.json']}}];
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -220,7 +218,6 @@ const str = v => v == null ? '' : String(v).trim();
 const num = v => { if (v === '' || v == null) return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
 const fmt = n => n == null ? '—' : String(Math.round(n * 100) / 100);
 const clamp = v => Math.min(1, Math.max(0, v));
-const r4 = v => v == null ? null : Math.round(v * 1e4) / 1e4;
 const same = (a,b) => str(a).toLowerCase() === str(b).toLowerCase();
 const SITE_COLORS = {a:'#ff4655', b:'#3fb6ff', c:'#5fe3a1', mid:'#ffc247'};
 const siteColor = s => SITE_COLORS[str(s).toLowerCase()] || '#b48cff';
@@ -242,28 +239,35 @@ function ytParse(v){
   return id && /^[\w-]{11}$/.test(id) ? {id} : null;
 }
 
+/* ===== shared data layer — identical in index.html and editor.html ===== */
+const STORE_KEY = 'brimstoneLineups.v1';          // lineups live in this browser's localStorage under this key
+const KNOWN = ['Map','Site','Name','Location','Duration','Wait','Origin','Note','Agent','Video','X','Y','OriginX','OriginY'];
+const r4 = v => v == null ? null : Math.round(v * 1e4) / 1e4;
 function pt(o){
   if (!o || typeof o !== 'object') return [null,null];
   return [num(o.X ?? o.x), num(o.Y ?? o.y)];
 }
-function normalize(raw){
-  const arr = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.lineups) ? raw.lineups : null);
-  if (!arr) throw new Error('Expected a JSON list of lineups.');
-  return arr.filter(r => r && typeof r === 'object').map(r => {
-    // new format: Name, Location {X,Y}, Origin {X,Y}, Note.  Old flat format (X,Y,OriginX,OriginY, text Origin) still loads.
-    let [X,Y] = pt(r.Location); if (X == null){ X = num(r.X); Y = num(r.Y); }
-    let [OX,OY] = pt(r.Origin); if (OX == null){ OX = num(r.OriginX); OY = num(r.OriginY); }
-    const o = {...r};
-    delete o.Name; delete o.Origin; delete o.Note;
-    return Object.assign(o, {
-      Map:str(r.Map), Site:str(r.Site),
-      Location:str(r.Name) || (typeof r.Location === 'string' ? str(r.Location) : ''),
-      Duration:num(r.Duration),
-      Note:str(r.Note) || (typeof r.Origin === 'string' ? str(r.Origin) : ''),
-      Agent:str(r.Agent) || 'Brimstone', Video:str(r.Video), X, Y, OriginX:OX, OriginY:OY
-    });
+function normalizeOne(r){
+  // new format: Name, Location {X,Y}, Origin {X,Y}, Note.  Older flat format (X,Y,OriginX,OriginY, text Origin) still loads.
+  let [X,Y] = pt(r.Location); if (X == null){ X = num(r.X); Y = num(r.Y); }
+  let [OX,OY] = pt(r.Origin); if (OX == null){ OX = num(r.OriginX); OY = num(r.OriginY); }
+  const o = {...r}; delete o.Name; delete o.Origin; delete o.Note;
+  return Object.assign(o, {
+    Map:str(r.Map), Site:str(r.Site),
+    Location:str(r.Name) || (typeof r.Location === 'string' ? str(r.Location) : ''),
+    Duration:num(r.Duration),
+    Note:str(r.Note) || (typeof r.Origin === 'string' ? str(r.Origin) : ''),
+    Agent:str(r.Agent) || 'Brimstone', Video:str(r.Video), X, Y, OriginX:OX, OriginY:OY
   });
 }
+function listFrom(raw){   // a list, {lineups:[…]}, or a single lineup object
+  const arr = Array.isArray(raw) ? raw
+    : raw && Array.isArray(raw.lineups) ? raw.lineups
+    : raw && typeof raw === 'object' && 'Map' in raw ? [raw] : null;
+  if (!arr) throw new Error('Expected a list of lineups.');
+  return arr.filter(r => r && typeof r === 'object');
+}
+const normalize = raw => listFrom(raw).map(normalizeOne);
 function serialize(l){
   const o = {Map:l.Map, Site:l.Site, Name:l.Location,
              Location:{X:r4(l.X), Y:r4(l.Y)},
@@ -273,11 +277,97 @@ function serialize(l){
   for (const k of Object.keys(l)) if (!KNOWN.includes(k) && k[0] !== '_') o[k] = l[k];
   return o;
 }
-const toJSON = () => JSON.stringify(S.data.map(serialize), null, 2) + '\n';
+const toJSON = list => JSON.stringify(list.map(serialize), null, 2) + '\n';
+
+function loadStored(){
+  try { const t = localStorage.getItem(STORE_KEY); return t == null ? null : normalize(JSON.parse(t)); }
+  catch(e){ return null; }
+}
+function saveStored(list){
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(list.map(serialize))); return true; }
+  catch(e){ return false; }
+}
+function clearStored(){ try { localStorage.removeItem(STORE_KEY); } catch(e){} }
+
+const sig = l => JSON.stringify([l.Map, l.Site, l.Location, r4(l.X), r4(l.Y), r4(l.OriginX), r4(l.OriginY), l.Agent]);
+function mergeLists(cur, add){ const seen = new Set(cur.map(sig)); return cur.concat(add.filter(x => !seen.has(sig(x)))); }
+
+function downloadText(text, name){
+  const url = URL.createObjectURL(new Blob([text], {type:'application/json'}));
+  const a = h('a', {href:url, download:name}); document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+async function copyText(text){
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch(e){
+    try { const t = h('textarea', {style:'position:fixed;opacity:0'}); t.value = text; document.body.append(t); t.select();
+          const ok = document.execCommand('copy'); t.remove(); return ok; }
+    catch(_){ return false; }
+  }
+}
+
+/* Import / Export / Copy buttons (#btnImport, #btnExport, #btnCopy) + the import dialog */
+const DIALOG_CSS = `
+.dlg{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(580px,92vw)}
+.dlg::backdrop{background:rgba(0,0,0,.65)}
+.dlg h2{font-size:16px;margin:0 0 6px}
+.dlg .dhint{color:var(--muted);font-size:13px;margin:0 0 10px}
+.dlg textarea{display:block;width:100%;min-height:200px;background:#0f1b26;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:12px/1.45 ui-monospace,Consolas,monospace;resize:vertical}
+.dlg textarea:focus{outline:none;border-color:var(--accent)}
+.drow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.drow.end{justify-content:flex-end}
+.dmsg{font-size:13px}.dmsg.bad{color:#ff8a94}.dmsg.ok{color:var(--ok,#5fe3a1)}
+.btn.sm{padding:4px 10px;font-size:13px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+`;
+function setupDataTools({getList, setList, notify}){
+  document.head.append(h('style', {}, DIALOG_CSS));
+  const ta = h('textarea', {placeholder:'Paste lineups JSON here (a whole list, or a single copied lineup)…', spellcheck:'false'});
+  const msg = h('div', {class:'dmsg'});
+  const file = h('input', {type:'file', accept:'.json,application/json,text/plain', hidden:true});
+  const say = (t, cls) => { msg.textContent = t; msg.className = 'dmsg ' + (cls || ''); };
+  function apply(mode){
+    try {
+      const incoming = normalize(JSON.parse(ta.value));
+      if (!incoming.length) throw new Error('no lineups found in that text');
+      const cur = getList();
+      if (mode === 'replace' && cur.length && !confirm(`Replace your ${cur.length} lineup${cur.length === 1 ? '' : 's'} with the ${incoming.length} imported?`)) return;
+      const next = mode === 'replace' ? incoming : mergeLists(cur, incoming);
+      setList(next); dlg.close();
+      notify(mode === 'replace' ? `Imported ${incoming.length} lineup${incoming.length === 1 ? '' : 's'}`
+                                : `Added ${next.length - cur.length} new lineup${next.length - cur.length === 1 ? '' : 's'} (${incoming.length - (next.length - cur.length)} duplicates skipped)`);
+    } catch(e){ say('Couldn’t read that: ' + e.message, 'bad'); }
+  }
+  const dlg = h('dialog', {class:'dlg'},
+    h('h2', {}, 'Import lineups'),
+    h('p', {class:'dhint'}, 'Paste JSON or choose a file, then pick what to do with it. Lineups are kept in this browser.'),
+    ta,
+    h('div', {class:'drow'},
+      h('button', {class:'btn sm', type:'button', onclick:async () => {
+        try { ta.value = await navigator.clipboard.readText(); say(ta.value ? 'Pasted from clipboard' : 'Clipboard is empty', ta.value ? 'ok' : 'bad'); }
+        catch(e){ say('Browser blocked clipboard access — press Ctrl/Cmd+V in the box instead', 'bad'); ta.focus(); }
+      }}, 'Paste from clipboard'),
+      h('button', {class:'btn sm', type:'button', onclick:() => file.click()}, 'Choose file…'),
+      msg),
+    h('div', {class:'drow end'},
+      h('button', {class:'btn', type:'button', onclick:() => dlg.close()}, 'Cancel'),
+      h('button', {class:'btn', type:'button', onclick:() => apply('merge')}, 'Add to existing'),
+      h('button', {class:'btn primary', type:'button', onclick:() => apply('replace')}, 'Replace all')),
+    file);
+  file.addEventListener('change', async () => {
+    const f = file.files[0]; if (!f) return;
+    ta.value = await f.text(); say('Loaded ' + f.name, 'ok'); file.value = '';
+  });
+  document.body.append(dlg);
+  const on = (id, fn) => { const b = document.getElementById(id); if (b) b.addEventListener('click', fn); };
+  on('btnImport', () => { ta.value = ''; say(''); dlg.showModal(); ta.focus(); });
+  on('btnExport', () => { downloadText(toJSON(getList()), 'lineups.json'); notify('Exported lineups.json'); });
+  on('btnCopy', async () => { const ok = await copyText(toJSON(getList())); notify(ok ? 'All lineups copied to the clipboard' : 'Couldn’t copy — use Export instead', !ok); });
+}
 
 /* ---------- state ---------- */
 const S = {apiMaps:[], data:[], mapName:null, sel:null, tool:'place', arm:false,
-           dirty:false, handle:null, fileName:'lineups.json', lastSite:'A', dragAt:0};
+           saved:null, pending:false, storageOK:true, source:'new', lastSite:'A', dragAt:0};
 const markerEls = new Map();
 let armBtn = null;
 
@@ -297,74 +387,56 @@ function toast(msg, err){
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), err ? 5000 : 2200);
 }
 function updateStatus(){
-  const n = S.data.length;
-  $('#status').replaceChildren(`${S.fileName} · ${n} lineup${n === 1 ? '' : 's'}`, S.dirty ? h('b', {}, ' · unsaved changes') : '');
-  document.title = (S.dirty ? '● ' : '') + 'Brimstone Lineups Editor';
+  const n = S.data.length, bits = [`${n} lineup${n === 1 ? '' : 's'}`];
+  if (!S.storageOK) bits.push(h('b', {}, '⚠ browser storage unavailable — use Export to keep your work'));
+  else if (S.pending) bits.push('saving…');
+  else if (S.saved) bits.push('✓ saved in this browser ' + S.saved.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}));
+  else if (S.source === 'published') bits.push('loaded from lineups.json — edits save in this browser');
+  else bits.push('nothing saved yet');
+  $('#status').replaceChildren(...bits.flatMap((b, i) => i ? [' · ', b] : [b]));
 }
+let saveT;
+function doSave(){
+  clearTimeout(saveT);
+  S.storageOK = saveStored(S.data); S.pending = false;
+  if (S.storageOK) S.saved = new Date();
+  updateStatus();
+}
+function persist(){ S.pending = true; clearTimeout(saveT); saveT = setTimeout(doSave, 250); updateStatus(); }
+window.addEventListener('pagehide', () => { if (S.pending) doSave(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && S.pending) doSave(); });
 function touch(rebuildMarkers){
-  S.dirty = true; updateStatus(); renderList(); renderMaps();
+  persist(); renderList(); renderMaps();
   if (rebuildMarkers) renderMarkers();
 }
-function clean(){ S.dirty = false; updateStatus(); }
 
-/* ---------- loading / saving ---------- */
-function loadText(text, name){
-  const list = normalize(JSON.parse(text));
-  S.data = list; S.sel = null; S.arm = false; if (name) S.fileName = name;
+/* ---------- loading ---------- */
+function applyList(list, saveNow){
+  S.data = list; S.sel = null; S.arm = false;
   const first = list.find(l => l.Map);
   const maps = allMaps();
   S.mapName = (first && maps.find(m => same(m.name, first.Map))?.name) || (maps[0] && maps[0].name) || null;
-  clean(); renderAll();
+  renderAll();
+  if (saveNow) persist();
 }
-async function openFile(){
-  if (S.dirty && !confirm('Discard unsaved changes and open another file?')) return;
-  if (window.showOpenFilePicker){
-    try {
-      const [hd] = await showOpenFilePicker({types:JSON_TYPES});
-      const f = await hd.getFile();
-      loadText(await f.text(), f.name); S.handle = hd; updateStatus();
-      toast('Opened ' + f.name);
-      return;
-    } catch(e){ if (e.name === 'AbortError') return; }
-  }
-  $('#file').click();
+async function fetchPublished(){
+  try { const r = await fetch(DATA_URL, {cache:'no-store'}); if (r.ok) return normalize(await r.json()); } catch(e){}
+  return null;
 }
-$('#file').addEventListener('change', async e => {
-  const f = e.target.files[0]; if (!f) return;
-  try { loadText(await f.text(), f.name); S.handle = null; updateStatus(); toast('Opened ' + f.name); }
-  catch(err){ toast('Couldn’t read that file: ' + err.message, true); }
-  e.target.value = '';
+async function resetLocal(){
+  if (!confirm('Delete every lineup saved in this browser?\n\nUse Export first if you want a backup.')) return;
+  clearStored(); S.saved = null; S.pending = false; clearTimeout(saveT);
+  const pub = await fetchPublished();
+  S.source = pub ? 'published' : 'new';
+  applyList(pub || [], false);
+  toast(pub ? 'Local lineups cleared — showing lineups.json again' : 'All lineups cleared');
+}
+$('#btnReset').addEventListener('click', resetLocal);
+setupDataTools({
+  getList: () => S.data,
+  setList: list => { applyList(list, true); },
+  notify: toast
 });
-
-function download(){
-  const url = URL.createObjectURL(new Blob([toJSON()], {type:'application/json'}));
-  const a = h('a', {href:url, download:'lineups.json'}); document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
-async function save(){
-  try {
-    if (!S.handle && window.showSaveFilePicker){
-      S.handle = await showSaveFilePicker({suggestedName:'lineups.json', types:JSON_TYPES});
-      S.fileName = S.handle.name;
-    }
-    if (S.handle){
-      const w = await S.handle.createWritable(); await w.write(toJSON()); await w.close();
-      clean(); toast('Saved ' + S.handle.name);
-    } else {
-      download(); clean(); toast('Downloaded lineups.json — replace the old file with it');
-    }
-  } catch(e){
-    if (e.name !== 'AbortError'){ console.error(e); toast('Save failed: ' + e.message, true); }
-  }
-}
-$('#btnOpen').addEventListener('click', openFile);
-$('#btnSave').addEventListener('click', save);
-$('#btnDownload').addEventListener('click', () => { download(); clean(); toast('Downloaded lineups.json'); });
-$('#btnCopy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(toJSON()); toast('JSON copied'); }
-  catch(e){ toast('Couldn’t copy — use Download instead', true); }
-});
-window.addEventListener('beforeunload', e => { if (S.dirty){ e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- actions ---------- */
 function setArm(v){
@@ -386,7 +458,7 @@ function pickMap(name){
 function addLineup(x, y){
   const l = {Map:S.mapName, Site:S.lastSite, Location:'New spot', Duration:null, Note:'',
              Agent:'Brimstone', Video:'', X:x, Y:y, OriginX:null, OriginY:null};
-  S.data.push(l); S.sel = l; S.dirty = true; renderAll();
+  S.data.push(l); S.sel = l; persist(); renderAll();
   setArm(true);
   toast('Now click the map where you stand to set the START position');
 }
@@ -522,8 +594,8 @@ function renderForm(){
   if (!l){
     box.replaceChildren(h('h2', {}, 'Edit lineup'), h('div', {class:'help'},
       h('p', {}, 'Pick a map above, then ', h('b', {}, 'click on the map'), ' where the molly lands to add a spot.'),
-      h('p', {}, 'After the landing spot, click again where you ', h('b', {}, 'stand'), ' to set the START position. Then fill in the name, site, video link, duration and wait time here.'),
-      h('p', {}, 'Drag any circle to nudge it. ', h('kbd', {}, 'Esc'), ' deselects. Press ', h('b', {}, 'Save'), ' when you’re done.')));
+      h('p', {}, 'After the landing spot, click again where you ', h('b', {}, 'stand'), ' to set the START position. Then fill in the name, site, video link and air time here (the wait is worked out for you).'),
+      h('p', {}, 'Drag any circle to nudge it. ', h('kbd', {}, 'Esc'), ' deselects. Everything ', h('b', {}, 'saves automatically'), ' in this browser — use Export or Copy all for backups.')));
     return;
   }
   const text = (key, props, onchange) => {
@@ -547,7 +619,7 @@ function renderForm(){
   };
   const durInput = number('Duration'); durInput.addEventListener('input', updateCalc);
   const mapSel = h('select', {}, ...allMaps().map(m => h('option', {value:m.name, selected:same(m.name, l.Map)}, m.name)));
-  mapSel.addEventListener('change', () => { l.Map = mapSel.value; S.mapName = mapSel.value; S.dirty = true; renderAll(); });
+  mapSel.addEventListener('change', () => { l.Map = mapSel.value; S.mapName = mapSel.value; persist(); renderAll(); });
 
   const vstat = h('small', {});
   const showVideo = () => {
@@ -581,11 +653,14 @@ function renderForm(){
       h('button', {class:'btn sm', type:'button', onclick:() => {
         const c = {...l, Location:(l.Location || 'Spot') + ' (copy)'};
         if (hasPos(c)){ c.X = clamp(c.X + 0.025); c.Y = clamp(c.Y + 0.025); }
-        S.data.push(c); S.sel = c; S.dirty = true; renderAll();
+        S.data.push(c); S.sel = c; persist(); renderAll();
       }}, 'Duplicate'),
+      h('button', {class:'btn sm', type:'button', title:'Copy just this lineup as JSON (paste it into Import anywhere)', onclick:async () => {
+        const ok = await copyText(toJSON([l])); toast(ok ? 'Lineup copied — paste it into Import' : 'Couldn’t copy', !ok);
+      }}, 'Copy'),
       h('button', {class:'btn sm danger', type:'button', onclick:() => {
         if (!confirm(`Delete “${l.Location || 'this spot'}”?`)) return;
-        S.data.splice(S.data.indexOf(l), 1); S.sel = null; S.dirty = true; renderAll();
+        S.data.splice(S.data.indexOf(l), 1); S.sel = null; persist(); renderAll();
       }}, 'Delete'),
       h('button', {class:'btn sm', type:'button', onclick:() => select(null)}, 'Done')));
   showVideo(); updateCoords(); updateCalc();
@@ -616,7 +691,7 @@ document.addEventListener('keydown', e => {
   if (S.arm) setArm(false); else if (S.sel) select(null);
 });
 document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's'){ e.preventDefault(); save(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's'){ e.preventDefault(); doSave(); toast('Saved in this browser'); }
 });
 
 /* ---------- map list from valorant-api ---------- */
@@ -640,19 +715,12 @@ async function fetchMaps(){
 
 /* ---------- go ---------- */
 (async function init(){
-  const [maps, res] = await Promise.all([
-    fetchMaps(),
-    fetch(DATA_URL, {cache:'no-store'}).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).catch(e => e)
-  ]);
-  S.apiMaps = maps;
-  if (res instanceof Error){
-    S.mapName = maps[0] && maps[0].name;
-    renderAll();
-    toast('Couldn’t auto-load lineups.json — use Open… to pick it, or start adding spots.', true);
-  } else {
-    try { loadText(res, DATA_URL); }
-    catch(e){ S.mapName = maps[0] && maps[0].name; renderAll(); toast('lineups.json couldn’t be read: ' + e.message, true); }
-  }
+  S.apiMaps = await fetchMaps();
+  const stored = loadStored();
+  if (stored){ S.source = 'local'; applyList(stored, false); return; }
+  const pub = await fetchPublished();
+  S.source = pub ? 'published' : 'new';
+  applyList(pub || [], false);
 })();
 })();
 </script>
