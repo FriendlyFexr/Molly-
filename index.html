@@ -29,9 +29,10 @@ h1,h2,h3{margin:0;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 
 .btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 12px;font:inherit;cursor:pointer}
 .btn:hover{border-color:var(--accent)}
-.banner{background:#2a1c22;border:1px solid #6b2a35;border-radius:8px;padding:10px 14px;margin-bottom:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-.banner[hidden]{display:none}
-.banner span{flex:1 1 320px}
+.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+#toast{position:fixed;right:18px;bottom:18px;background:#0b121a;border:1px solid var(--line);border-left:4px solid #5fe3a1;padding:10px 14px;border-radius:6px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:50;max-width:min(420px,90vw)}
+#toast.show{opacity:1;transform:none}
+#toast.err{border-left-color:var(--accent)}
 
 .maps{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
 .chip{display:inline-flex;align-items:center;gap:8px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font:inherit;cursor:pointer;letter-spacing:.03em}
@@ -143,14 +144,14 @@ h1,h2,h3{margin:0;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 <div class="wrap">
   <header class="top">
     <div class="brand"><span class="mark"></span><h1>Brimstone <em>Molly</em> Lineups</h1></div>
-    <span id="count"></span>
+    <div class="actions">
+      <span id="count"></span>
+      <button class="btn sm" id="btnImport" type="button" title="Import lineups from a file or pasted JSON">Import…</button>
+      <button class="btn sm" id="btnExport" type="button" title="Download lineups.json">Export</button>
+      <button class="btn sm" id="btnCopy" type="button" title="Copy all lineups as JSON">Copy</button>
+      <a class="btn sm" href="editor.html" style="text-decoration:none">✎ Editor</a>
+    </div>
   </header>
-
-  <div id="banner" class="banner" hidden>
-    <span id="bannerMsg"></span>
-    <button class="btn" id="btnPick" type="button">Load lineups.json…</button>
-  </div>
-  <input type="file" id="file" accept=".json,application/json" hidden>
 
   <nav id="maps" class="maps" aria-label="Pick a map"></nav>
 
@@ -175,6 +176,7 @@ h1,h2,h3{margin:0;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
     </aside>
   </main>
 </div>
+<div id="toast" role="status"></div>
 
 <script>
 (() => {
@@ -230,25 +232,130 @@ const siteColor = s => SITE_COLORS[str(s).toLowerCase()] || '#b48cff';
 const siteRank = s => { const i = ['a','b','c','mid'].indexOf(str(s).toLowerCase()); return i < 0 ? 9 : i; };
 const hasPos = l => l.X != null && l.Y != null;
 
-function pt(o){ // accepts {X,Y} or {x,y}
+/* ===== shared data layer — identical in index.html and editor.html ===== */
+const STORE_KEY = 'brimstoneLineups.v1';          // lineups live in this browser's localStorage under this key
+const KNOWN = ['Map','Site','Name','Location','Duration','Wait','Origin','Note','Agent','Video','X','Y','OriginX','OriginY'];
+const r4 = v => v == null ? null : Math.round(v * 1e4) / 1e4;
+function pt(o){
   if (!o || typeof o !== 'object') return [null,null];
   return [num(o.X ?? o.x), num(o.Y ?? o.y)];
 }
-function normalize(raw){
-  const arr = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.lineups) ? raw.lineups : null);
-  if (!arr) throw new Error('lineups.json should contain a list of lineups.');
-  return arr.filter(r => r && typeof r === 'object').map((r,i) => {
-    // new format: Location {X,Y}, Origin {X,Y}, Name, Note.  Old flat format (X,Y,OriginX,OriginY) still works.
-    let [X,Y] = pt(r.Location); if (X == null) { X = num(r.X); Y = num(r.Y); }
-    let [OX,OY] = pt(r.Origin); if (OX == null) { OX = num(r.OriginX); OY = num(r.OriginY); }
-    return {
-      _i:i, Map:str(r.Map), Site:str(r.Site),
-      Location:str(r.Name) || (typeof r.Location === 'string' ? str(r.Location) : '') || 'Unnamed spot',
-      Duration:num(r.Duration),
-      Note:str(r.Note) || (typeof r.Origin === 'string' ? str(r.Origin) : ''),
-      Agent:str(r.Agent) || 'Brimstone', Video:str(r.Video), X, Y, OriginX:OX, OriginY:OY
-    };
+function normalizeOne(r){
+  // new format: Name, Location {X,Y}, Origin {X,Y}, Note.  Older flat format (X,Y,OriginX,OriginY, text Origin) still loads.
+  let [X,Y] = pt(r.Location); if (X == null){ X = num(r.X); Y = num(r.Y); }
+  let [OX,OY] = pt(r.Origin); if (OX == null){ OX = num(r.OriginX); OY = num(r.OriginY); }
+  const o = {...r}; delete o.Name; delete o.Origin; delete o.Note;
+  return Object.assign(o, {
+    Map:str(r.Map), Site:str(r.Site),
+    Location:str(r.Name) || (typeof r.Location === 'string' ? str(r.Location) : ''),
+    Duration:num(r.Duration),
+    Note:str(r.Note) || (typeof r.Origin === 'string' ? str(r.Origin) : ''),
+    Agent:str(r.Agent) || 'Brimstone', Video:str(r.Video), X, Y, OriginX:OX, OriginY:OY
   });
+}
+function listFrom(raw){   // a list, {lineups:[…]}, or a single lineup object
+  const arr = Array.isArray(raw) ? raw
+    : raw && Array.isArray(raw.lineups) ? raw.lineups
+    : raw && typeof raw === 'object' && 'Map' in raw ? [raw] : null;
+  if (!arr) throw new Error('Expected a list of lineups.');
+  return arr.filter(r => r && typeof r === 'object');
+}
+const normalize = raw => listFrom(raw).map(normalizeOne);
+function serialize(l){
+  const o = {Map:l.Map, Site:l.Site, Name:l.Location,
+             Location:{X:r4(l.X), Y:r4(l.Y)},
+             Duration:l.Duration,
+             Origin:{X:r4(l.OriginX), Y:r4(l.OriginY)},
+             Note:l.Note, Agent:l.Agent, Video:l.Video};
+  for (const k of Object.keys(l)) if (!KNOWN.includes(k) && k[0] !== '_') o[k] = l[k];
+  return o;
+}
+const toJSON = list => JSON.stringify(list.map(serialize), null, 2) + '\n';
+
+function loadStored(){
+  try { const t = localStorage.getItem(STORE_KEY); return t == null ? null : normalize(JSON.parse(t)); }
+  catch(e){ return null; }
+}
+function saveStored(list){
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(list.map(serialize))); return true; }
+  catch(e){ return false; }
+}
+function clearStored(){ try { localStorage.removeItem(STORE_KEY); } catch(e){} }
+
+const sig = l => JSON.stringify([l.Map, l.Site, l.Location, r4(l.X), r4(l.Y), r4(l.OriginX), r4(l.OriginY), l.Agent]);
+function mergeLists(cur, add){ const seen = new Set(cur.map(sig)); return cur.concat(add.filter(x => !seen.has(sig(x)))); }
+
+function downloadText(text, name){
+  const url = URL.createObjectURL(new Blob([text], {type:'application/json'}));
+  const a = h('a', {href:url, download:name}); document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+async function copyText(text){
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch(e){
+    try { const t = h('textarea', {style:'position:fixed;opacity:0'}); t.value = text; document.body.append(t); t.select();
+          const ok = document.execCommand('copy'); t.remove(); return ok; }
+    catch(_){ return false; }
+  }
+}
+
+/* Import / Export / Copy buttons (#btnImport, #btnExport, #btnCopy) + the import dialog */
+const DIALOG_CSS = `
+.dlg{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(580px,92vw)}
+.dlg::backdrop{background:rgba(0,0,0,.65)}
+.dlg h2{font-size:16px;margin:0 0 6px}
+.dlg .dhint{color:var(--muted);font-size:13px;margin:0 0 10px}
+.dlg textarea{display:block;width:100%;min-height:200px;background:#0f1b26;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:12px/1.45 ui-monospace,Consolas,monospace;resize:vertical}
+.dlg textarea:focus{outline:none;border-color:var(--accent)}
+.drow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.drow.end{justify-content:flex-end}
+.dmsg{font-size:13px}.dmsg.bad{color:#ff8a94}.dmsg.ok{color:var(--ok,#5fe3a1)}
+.btn.sm{padding:4px 10px;font-size:13px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+`;
+function setupDataTools({getList, setList, notify}){
+  document.head.append(h('style', {}, DIALOG_CSS));
+  const ta = h('textarea', {placeholder:'Paste lineups JSON here (a whole list, or a single copied lineup)…', spellcheck:'false'});
+  const msg = h('div', {class:'dmsg'});
+  const file = h('input', {type:'file', accept:'.json,application/json,text/plain', hidden:true});
+  const say = (t, cls) => { msg.textContent = t; msg.className = 'dmsg ' + (cls || ''); };
+  function apply(mode){
+    try {
+      const incoming = normalize(JSON.parse(ta.value));
+      if (!incoming.length) throw new Error('no lineups found in that text');
+      const cur = getList();
+      if (mode === 'replace' && cur.length && !confirm(`Replace your ${cur.length} lineup${cur.length === 1 ? '' : 's'} with the ${incoming.length} imported?`)) return;
+      const next = mode === 'replace' ? incoming : mergeLists(cur, incoming);
+      setList(next); dlg.close();
+      notify(mode === 'replace' ? `Imported ${incoming.length} lineup${incoming.length === 1 ? '' : 's'}`
+                                : `Added ${next.length - cur.length} new lineup${next.length - cur.length === 1 ? '' : 's'} (${incoming.length - (next.length - cur.length)} duplicates skipped)`);
+    } catch(e){ say('Couldn’t read that: ' + e.message, 'bad'); }
+  }
+  const dlg = h('dialog', {class:'dlg'},
+    h('h2', {}, 'Import lineups'),
+    h('p', {class:'dhint'}, 'Paste JSON or choose a file, then pick what to do with it. Lineups are kept in this browser.'),
+    ta,
+    h('div', {class:'drow'},
+      h('button', {class:'btn sm', type:'button', onclick:async () => {
+        try { ta.value = await navigator.clipboard.readText(); say(ta.value ? 'Pasted from clipboard' : 'Clipboard is empty', ta.value ? 'ok' : 'bad'); }
+        catch(e){ say('Browser blocked clipboard access — press Ctrl/Cmd+V in the box instead', 'bad'); ta.focus(); }
+      }}, 'Paste from clipboard'),
+      h('button', {class:'btn sm', type:'button', onclick:() => file.click()}, 'Choose file…'),
+      msg),
+    h('div', {class:'drow end'},
+      h('button', {class:'btn', type:'button', onclick:() => dlg.close()}, 'Cancel'),
+      h('button', {class:'btn', type:'button', onclick:() => apply('merge')}, 'Add to existing'),
+      h('button', {class:'btn primary', type:'button', onclick:() => apply('replace')}, 'Replace all')),
+    file);
+  file.addEventListener('change', async () => {
+    const f = file.files[0]; if (!f) return;
+    ta.value = await f.text(); say('Loaded ' + f.name, 'ok'); file.value = '';
+  });
+  document.body.append(dlg);
+  const on = (id, fn) => { const b = document.getElementById(id); if (b) b.addEventListener('click', fn); };
+  on('btnImport', () => { ta.value = ''; say(''); dlg.showModal(); ta.focus(); });
+  on('btnExport', () => { downloadText(toJSON(getList()), 'lineups.json'); notify('Exported lineups.json'); });
+  on('btnCopy', async () => { const ok = await copyText(toJSON(getList())); notify(ok ? 'All lineups copied to the clipboard' : 'Couldn’t copy — use Export instead', !ok); });
 }
 
 function ytParse(v){
@@ -271,7 +378,10 @@ function ytParse(v){
 }
 
 /* ---------- state ---------- */
-const state = {apiMaps:[], all:[], maps:[], mapName:null, site:'All', sel:null};
+const state = {apiMaps:[], all:[], maps:[], mapName:null, site:'All', sel:null, source:'published'};
+const nm = l => l.Location || 'Unnamed spot';
+let toastT;
+function toast(msg, err){ const t = $('#toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : ''); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), err ? 5000 : 2200); }
 const mine = () => state.all.filter(l => same(l.Agent, AGENT));
 const onMap = name => mine().filter(l => same(l.Map, name));
 const curMap = () => state.maps.find(m => same(m.name, state.mapName));
@@ -294,10 +404,9 @@ async function fetchMaps(){
     return FALLBACK_MAPS.map(n => ({name:n, img:''}));
   }
 }
-async function fetchData(){
-  const r = await fetch(DATA_URL, {cache:'no-store'});
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return normalize(await r.json());
+async function fetchPublished(){        // optional lineups.json next to this page, used until you save lineups in this browser
+  try { const r = await fetch(DATA_URL, {cache:'no-store'}); if (r.ok) return normalize(await r.json()); } catch(e){}
+  return [];
 }
 
 function buildMaps(){
@@ -307,9 +416,9 @@ function buildMaps(){
   state.maps = [...seen.values()].sort((a,b) => a.name.localeCompare(b.name));
 }
 
-function setBanner(msg){ $('#banner').hidden = !msg; $('#bannerMsg').textContent = msg || ''; }
 
 function useData(list){
+  list.forEach((l, i) => { l._i = i; });
   state.all = list; state.sel = null; state.site = 'All';
   buildMaps();
   const want = readHash();
@@ -341,7 +450,7 @@ function select(l){ state.sel = l; renderStage(); renderDetail(); renderList(); 
 /* ---------- render ---------- */
 function renderAll(){
   const n = mine().length;
-  $('#count').textContent = n + (n === 1 ? ' lineup' : ' lineups');
+  $('#count').textContent = n + (n === 1 ? ' lineup' : ' lineups') + (state.source === 'local' ? ' · saved in this browser' : (state.all.length ? ' · from lineups.json' : ''));
   renderMaps(); renderSites(); renderStage(); renderDetail(); renderList();
 }
 
@@ -393,9 +502,9 @@ function renderStage(){
     h('button', {
       class:'marker' + (l === state.sel ? ' sel' : ''), type:'button',
       style:`left:${l.X*100}%;top:${l.Y*100}%;--c:${siteColor(l.Site)}`,
-      'aria-label':`${l.Location}${l.Site ? ' (site ' + l.Site + ')' : ''}`,
+      'aria-label':`${nm(l)}${l.Site ? ' (site ' + l.Site + ')' : ''}`,
       onclick:e => { e.stopPropagation(); select(l); }
-    }, h('span', {class:'tip'}, l.Location))));
+    }, h('span', {class:'tip'}, nm(l)))));
   lines.replaceChildren();
   const s = state.sel;
   if (s && vis.includes(s) && s.OriginX != null && s.OriginY != null){
@@ -429,7 +538,7 @@ function videoEl(l){
   const q = new URLSearchParams({rel:'0', modestbranding:'1', playsinline:'1', origin:location.origin, widget_referrer:location.origin + location.pathname});
   if (y.start) q.set('start', y.start);
   return h('div', {class:'video'}, h('iframe', {
-    src:`https://www.youtube.com/embed/${y.id}?${q}`, title:l.Location + ' lineup video', loading:'lazy', allowfullscreen:true,
+    src:`https://www.youtube.com/embed/${y.id}?${q}`, title:nm(l) + ' lineup video', loading:'lazy', allowfullscreen:true,
     referrerpolicy:'strict-origin-when-cross-origin',
     allow:'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
   }));
@@ -480,7 +589,7 @@ function renderDetail(){
     h('div', {class:'badges'},
       l.Site ? h('span', {class:'badge site', style:`--c:${siteColor(l.Site)}`}, /^[a-z]$/i.test(l.Site) ? 'Site ' + l.Site.toUpperCase() : l.Site) : null,
       h('span', {class:'badge'}, l.Map), h('span', {class:'badge'}, l.Agent)),
-    h('h2', {class:'title'}, l.Location),
+    h('h2', {class:'title'}, nm(l)),
     videoEl(l),
     y ? h('div', {class:'yt'}, 'Video not loading? ', h('a', {href:'https://www.youtube.com/watch?v=' + y.id + (y.start ? '&t=' + y.start + 's' : ''), target:'_blank', rel:'noopener'}, 'Open on YouTube ↗')) : h('div', {class:'yt'}),
     h('div', {class:'stats'},
@@ -498,14 +607,14 @@ function renderList(){
   const head = h('h2', {}, `All lineups — ${state.mapName || ''}`);
   if (!vis.length){ box.replaceChildren(head, h('p', {class:'empty'}, 'Nothing here yet.')); return; }
   const groups = new Map();
-  vis.slice().sort((a,b) => siteRank(a.Site) - siteRank(b.Site) || a.Site.localeCompare(b.Site) || a.Location.localeCompare(b.Location))
+  vis.slice().sort((a,b) => siteRank(a.Site) - siteRank(b.Site) || a.Site.localeCompare(b.Site) || nm(a).localeCompare(nm(b)))
     .forEach(l => { const k = l.Site || 'Other'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); });
   const out = [head];
   for (const [site, items] of groups){
     out.push(h('h3', {}, /^[a-z]$/i.test(site) ? 'Site ' + site.toUpperCase() : site));
     items.forEach(l => out.push(h('button', {
       type:'button', class:'item' + (l === state.sel ? ' sel' : ''), style:`--c:${siteColor(l.Site)}`, onclick:() => select(l)
-    }, h('span', {class:'dot'}), l.Location,
+    }, h('span', {class:'dot'}), nm(l),
        h('span', {class:'meta'}, hasPos(l) ? (waitFor(l) != null ? 'wait ' + fmt(waitFor(l)) + 's' : '') : 'no map position'))));
   }
   box.replaceChildren(...out);
@@ -514,28 +623,25 @@ function renderList(){
 /* ---------- empty-map click clears selection ---------- */
 $('#stage').addEventListener('click', () => { if (state.sel){ state.sel = null; renderStage(); renderDetail(); renderList(); updateHash(); } });
 
-/* ---------- manual file fallback ---------- */
-$('#btnPick').addEventListener('click', () => $('#file').click());
-$('#file').addEventListener('change', async e => {
-  const f = e.target.files[0]; if (!f) return;
-  try { useData(normalize(JSON.parse(await f.text()))); setBanner(''); }
-  catch(err){ setBanner('That file couldn’t be read: ' + err.message); }
-  e.target.value = '';
+/* ---------- import / export / copy ---------- */
+setupDataTools({
+  getList: () => state.all,
+  setList: list => { if (!saveStored(list)) toast('Browser storage is blocked — export to keep these', true); state.source = 'local'; useData(list); },
+  notify: toast
+});
+// edits made in the editor (another tab) show up here straight away
+window.addEventListener('storage', e => {
+  if (e.key !== STORE_KEY && e.key !== null) return;
+  const l = loadStored();
+  if (l){ state.source = 'local'; useData(l); } else location.reload();
 });
 
 /* ---------- go ---------- */
 (async function init(){
-  const [maps, data] = await Promise.all([fetchMaps(), fetchData().catch(e => e)]);
+  const [maps, stored] = await Promise.all([fetchMaps(), Promise.resolve(loadStored())]);
   state.apiMaps = maps;
-  if (data instanceof Error){
-    const local = location.protocol === 'file:';
-    setBanner(local
-      ? 'Browsers block loading lineups.json when a page is opened straight from a file. Host the files (e.g. GitHub Pages) or load the file by hand:'
-      : 'Couldn’t load lineups.json (' + data.message + '). Check that it sits next to this page, or load it by hand:');
-    useData([]);
-  } else {
-    useData(data);
-  }
+  if (stored){ state.source = 'local'; useData(stored); }
+  else { state.source = 'published'; useData(await fetchPublished()); }
 })();
 window.addEventListener('hashchange', () => {
   const w = readHash(); if (!w.map || !state.maps.length) return;
