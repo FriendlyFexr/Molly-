@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brimstone Lineups Editor</title>
+<style>
+:root{
+  --bg:#0f1923; --panel:#162330; --panel2:#1d2f3f; --line:#2c4458;
+  --text:#ece8e1; --muted:#8fa1b0; --accent:#ff4655; --ok:#5fe3a1;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:radial-gradient(1200px 600px at 10% -10%,#1b2d3d 0,transparent 60%),var(--bg);
+  color:var(--text); min-height:100vh;
+  font:15px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;
+}
+h1,h2,h3{margin:0;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.wrap{max-width:1400px;margin:0 auto;padding:18px 20px 40px}
+
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px}
+.brand .mark{width:12px;height:12px;background:var(--accent);transform:rotate(45deg)}
+.brand h1{font-size:22px}
+.brand h1 em{font-style:normal;color:var(--accent)}
+.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#status{color:var(--muted);font-size:13px;margin-right:6px}
+#status b{color:#ffc247;font-weight:600}
+.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 12px;font:inherit;cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.btn.danger:hover{background:#4a1d26;border-color:#ff4655}
+.btn.on{border-color:var(--accent);background:#2b2430}
+.btn.sm{padding:4px 10px;font-size:13px}
+
+.maps{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.chip{display:inline-flex;align-items:center;gap:8px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font:inherit;cursor:pointer;letter-spacing:.03em}
+.chip:hover{border-color:var(--accent)}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.chip .n{font-size:11px;background:rgba(0,0,0,.28);border-radius:999px;padding:1px 7px}
+
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:16px;align-items:start}
+@media(max-width:960px){.grid{grid-template-columns:1fr}}
+.side{display:grid;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.card h2{font-size:15px;color:var(--muted);margin-bottom:10px}
+.hint{color:var(--muted);font-size:13px}
+.stage-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.seg{display:flex;gap:6px}
+.seg button{background:var(--panel2);color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:4px 12px;font:inherit;cursor:pointer}
+.seg button.on{color:#fff;border-color:var(--accent);background:#2b2430}
+
+.stage{
+  position:relative;width:100%;max-width:calc(80vh * var(--ratio,1));aspect-ratio:var(--ratio,1);
+  margin:10px auto 4px;border-radius:8px;cursor:crosshair;touch-action:none;
+  background:
+    linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px) 0 0/10% 10%,
+    linear-gradient(90deg,rgba(255,255,255,.04) 1px,transparent 1px) 0 0/10% 10%,
+    #0b131b;
+}
+.stage.arming{outline:2px dashed #fff;outline-offset:2px}
+.stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;user-select:none;-webkit-user-drag:none;pointer-events:none;transition:opacity .2s}
+.stage img.loading{opacity:0}
+.stage .noimg{position:absolute;inset:0;display:none;place-items:center;color:var(--muted);text-align:center;padding:20px;font-size:13px;pointer-events:none}
+.stage.noimg-on .noimg{display:grid}
+.stage.noimg-on img{display:none}
+.armed{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#fff;color:#0b121a;font-weight:700;font-size:13px;padding:5px 12px;border-radius:999px;z-index:20;pointer-events:none;white-space:nowrap}
+.armed[hidden]{display:none}
+#lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.trail{stroke:#fff;stroke-width:2;stroke-dasharray:6 6;opacity:.85;vector-effect:non-scaling-stroke}
+
+.marker{
+  position:absolute;width:clamp(20px,4%,34px);aspect-ratio:1;transform:translate(-50%,-50%);
+  border-radius:50%;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 28%,transparent);
+  padding:0;cursor:grab;touch-action:none;transition:background .15s;
+}
+.marker:active{cursor:grabbing}
+.marker::after{content:"";position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:var(--c)}
+.marker:hover,.marker:focus-visible{background:color-mix(in srgb,var(--c) 48%,transparent);z-index:5;outline:none}
+.marker.sel{z-index:6;background:color-mix(in srgb,var(--c) 55%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 40%,transparent)}
+.tip{
+  position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);white-space:nowrap;
+  background:#0b121a;border:1px solid var(--line);color:var(--text);padding:3px 8px;font-size:12px;border-radius:4px;
+  opacity:0;pointer-events:none;transition:opacity .12s
+}
+.marker:hover .tip,.marker:focus-visible .tip,.marker.sel .tip{opacity:1}
+.origin{
+  position:absolute;width:18px;height:18px;transform:translate(-50%,-50%) rotate(45deg);
+  background:#fff;border:2px solid #0b121a;box-shadow:0 0 0 2px rgba(255,255,255,.35);cursor:grab;touch-action:none;z-index:7;padding:0
+}
+.origin .tip{transform:translateX(-50%) rotate(-45deg);bottom:calc(100% + 12px)}
+.origin .tip{opacity:1;background:#fff;color:#0b121a;font-weight:700;border-color:#fff}
+
+/* form */
+.f{display:block;margin-bottom:10px}
+.f .k{display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.f small{display:block;color:var(--muted);font-size:12px;margin-top:3px}
+.f small.ok{color:var(--ok)} .f small.bad{color:#ff8a94}
+input[type=text],input[type=number],input:not([type]),select,textarea{
+  width:100%;background:#0f1b26;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font:inherit
+}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
+textarea{resize:vertical;min-height:58px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px}
+.calc{background:#0f1b26;border:1px dashed var(--line);border-radius:6px;padding:5px 9px;min-height:37px}
+.calc b{font-size:17px}
+.calc small{margin:0}
+.coords{font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--muted);margin:2px 0 8px;white-space:pre}
+.help p{margin:0 0 8px;color:var(--muted)}
+.help kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px}
+
+/* list */
+.list h3{font-size:12px;color:var(--muted);margin:10px 0 4px}
+.item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;border:1px solid transparent;color:inherit;padding:7px 8px;border-radius:6px;cursor:pointer;font:inherit}
+.item:hover{background:var(--panel2)}
+.item.sel{background:var(--panel2);border-color:var(--c)}
+.item .dot{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.item .meta{margin-left:auto;color:var(--muted);font-size:12px;white-space:nowrap}
+.empty{color:var(--muted)}
+
+#toast{position:fixed;right:18px;bottom:18px;background:#0b121a;border:1px solid var(--line);border-left:4px solid var(--ok);padding:10px 14px;border-radius:6px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:50;max-width:min(420px,90vw)}
+#toast.show{opacity:1;transform:none}
+#toast.err{border-left-color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><span class="mark"></span><h1>Brimstone <em>Lineup</em> Editor</h1></div>
+    <div class="actions">
+      <span id="status"></span>
+      <button class="btn" id="btnOpen" type="button">Open…</button>
+      <button class="btn primary" id="btnSave" type="button">Save</button>
+      <button class="btn" id="btnDownload" type="button" title="Download a copy of lineups.json">Download</button>
+      <button class="btn" id="btnCopy" type="button" title="Copy the JSON to the clipboard">Copy JSON</button>
+    </div>
+  </header>
+
+  <nav id="maps" class="maps" aria-label="Pick a map"></nav>
+
+  <main class="grid">
+    <section class="card">
+      <div class="stage-head">
+        <div class="seg" id="tool">
+          <button type="button" data-tool="place">✚ Add spots</button>
+          <button type="button" data-tool="browse">☝ Select only</button>
+        </div>
+        <span class="hint" id="hint"></span>
+      </div>
+      <div class="stage" id="stage">
+        <img id="mapImg" alt="Map minimap" class="loading" draggable="false">
+        <div class="noimg" id="noimg">Map image unavailable.<br>The page loads minimaps from valorant-api.com, which couldn’t be reached.</div>
+        <svg id="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div id="markers"></div>
+        <div class="armed" id="armed" hidden>Click the map where you stand (START position) · Esc to skip</div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="card" id="form"></section>
+      <section class="card list" id="list"></section>
+    </aside>
+  </main>
+</div>
+
+<input type="file" id="file" accept=".json,application/json" hidden>
+<div id="toast" role="status"></div>
+<datalist id="dlSites"><option value="A"><option value="B"><option value="C"><option value="Mid"></datalist>
+<datalist id="dlAgents"><option value="Brimstone"><option value="Viper"><option value="Phoenix"><option value="Sova"><option value="Killjoy"><option value="Raze"><option value="Gekko"><option value="KAY/O"></datalist>
+
+<script>
+(() => {
+'use strict';
+
+const DATA_URL = 'lineups.json';
+/* ---- timing rules (edit here if the game changes) ---- */
+const SPIKE  = 45;   // seconds from plant to detonation
+const DEFUSE = 7;    // seconds for a full defuse
+const BURN   = 7;    // how long the molly burns after it lands (Duration in lineups.json = air time only)
+// Earliest moment to fire so the molly is extinguished exactly when a full defuse can no longer finish:
+//   wait = SPIKE - DEFUSE - (air time + BURN)
+const waitFor = (l, defuse = DEFUSE) => l.Duration == null ? null : Math.max(0, SPIKE - defuse - (l.Duration + BURN));
+// Spike sound/visual cues, in seconds after the plant (beeps speed up at 20s and 10s left; white sphere at 7s left)
+const SPIKE_CUES = [
+  {t:0,         label:'Spike planted — slow beeps', short:'the plant'},
+  {t:SPIKE-20,  label:'Beeps speed up (20s left)', short:'the beeps speed up'},
+  {t:SPIKE-10,  label:'Beeps speed up again (10s left)', short:'the beeps speed up again'},
+  {t:SPIKE-7,   label:'White sphere appears (7s left) — last moment to start a full defuse', short:'the white sphere appears'},
+  {t:SPIKE,     label:'Spike detonates'}
+];
+// "4.5s after the beeps speed up" — relative to the nearest cue
+function cueText(t){
+  let best = null;
+  for (const c of SPIKE_CUES) if (c.short && (!best || Math.abs(t - c.t) < Math.abs(t - best.t))) best = c;
+  const d = t - best.t;
+  if (Math.abs(d) < .05) return 'right as ' + best.short;
+  return `${Math.round(Math.abs(d) * 10) / 10}s ${d > 0 ? 'after' : 'before'} ${best.short} (${best.t}s mark)`;
+}
+const FALLBACK_MAPS = ['Abyss','Ascent','Bind','Breeze','Corrode','Fracture','Haven','Icebox','Lotus','Pearl','Split','Sunset'];
+const KNOWN = ['Map','Site','Name','Location','Duration','Wait','Origin','Note','Agent','Video','X','Y','OriginX','OriginY'];
+const JSON_TYPES = [{description:'JSON', accept:{'application/json':['.json']}}];
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+function h(tag, props, ...kids){
+  const e = document.createElement(tag);
+  for (const [k,v] of Object.entries(props || {})){
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()){ if (k != null && k !== false) e.append(k); }
+  return e;
+}
+const str = v => v == null ? '' : String(v).trim();
+const num = v => { if (v === '' || v == null) return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+const fmt = n => n == null ? '—' : String(Math.round(n * 100) / 100);
+const clamp = v => Math.min(1, Math.max(0, v));
+const r4 = v => v == null ? null : Math.round(v * 1e4) / 1e4;
+const same = (a,b) => str(a).toLowerCase() === str(b).toLowerCase();
+const SITE_COLORS = {a:'#ff4655', b:'#3fb6ff', c:'#5fe3a1', mid:'#ffc247'};
+const siteColor = s => SITE_COLORS[str(s).toLowerCase()] || '#b48cff';
+const siteRank = s => { const i = ['a','b','c','mid'].indexOf(str(s).toLowerCase()); return i < 0 ? 9 : i; };
+const hasPos = l => l.X != null && l.Y != null;
+const siteLabel = s => /^[a-z]$/i.test(s) ? 'Site ' + s.toUpperCase() : (s || 'No site');
+
+function ytParse(v){
+  v = str(v); if (!v) return null;
+  if (/^[\w-]{11}$/.test(v)) return {id:v};
+  let u; try { u = new URL(/^https?:\/\//i.test(v) ? v : 'https://' + v); } catch(e){ return null; }
+  const host = u.hostname.replace(/^(www|m)\./,'');
+  let id = null;
+  if (host === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
+  else if (host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')){
+    if (u.pathname === '/watch') id = u.searchParams.get('v');
+    else { const m = u.pathname.match(/^\/(embed|shorts|live|v)\/([\w-]{11})/); if (m) id = m[2]; }
+  }
+  return id && /^[\w-]{11}$/.test(id) ? {id} : null;
+}
+
+function pt(o){
+  if (!o || typeof o !== 'object') return [null,null];
+  return [num(o.X ?? o.x), num(o.Y ?? o.y)];
+}
+function normalize(raw){
+  const arr = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.lineups) ? raw.lineups : null);
+  if (!arr) throw new Error('Expected a JSON list of lineups.');
+  return arr.filter(r => r && typeof r === 'object').map(r => {
+    // new format: Name, Location {X,Y}, Origin {X,Y}, Note.  Old flat format (X,Y,OriginX,OriginY, text Origin) still loads.
+    let [X,Y] = pt(r.Location); if (X == null){ X = num(r.X); Y = num(r.Y); }
+    let [OX,OY] = pt(r.Origin); if (OX == null){ OX = num(r.OriginX); OY = num(r.OriginY); }
+    const o = {...r};
+    delete o.Name; delete o.Origin; delete o.Note;
+    return Object.assign(o, {
+      Map:str(r.Map), Site:str(r.Site),
+      Location:str(r.Name) || (typeof r.Location === 'string' ? str(r.Location) : ''),
+      Duration:num(r.Duration),
+      Note:str(r.Note) || (typeof r.Origin === 'string' ? str(r.Origin) : ''),
+      Agent:str(r.Agent) || 'Brimstone', Video:str(r.Video), X, Y, OriginX:OX, OriginY:OY
+    });
+  });
+}
+function serialize(l){
+  const o = {Map:l.Map, Site:l.Site, Name:l.Location,
+             Location:{X:r4(l.X), Y:r4(l.Y)},
+             Duration:l.Duration,
+             Origin:{X:r4(l.OriginX), Y:r4(l.OriginY)},
+             Note:l.Note, Agent:l.Agent, Video:l.Video};
+  for (const k of Object.keys(l)) if (!KNOWN.includes(k) && k[0] !== '_') o[k] = l[k];
+  return o;
+}
+const toJSON = () => JSON.stringify(S.data.map(serialize), null, 2) + '\n';
+
+/* ---------- state ---------- */
+const S = {apiMaps:[], data:[], mapName:null, sel:null, tool:'place', arm:false,
+           dirty:false, handle:null, fileName:'lineups.json', lastSite:'A', dragAt:0};
+const markerEls = new Map();
+let armBtn = null;
+
+const curMapName = () => S.mapName;
+const onMap = () => S.data.filter(l => same(l.Map, S.mapName));
+function allMaps(){
+  const seen = new Map();
+  S.apiMaps.forEach(m => seen.set(m.name.toLowerCase(), {...m}));
+  S.data.forEach(l => { if (l.Map && !seen.has(l.Map.toLowerCase())) seen.set(l.Map.toLowerCase(), {name:l.Map, img:''}); });
+  return [...seen.values()].sort((a,b) => a.name.localeCompare(b.name));
+}
+
+/* ---------- toast / status ---------- */
+let toastT;
+function toast(msg, err){
+  const t = $('#toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : '');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), err ? 5000 : 2200);
+}
+function updateStatus(){
+  const n = S.data.length;
+  $('#status').replaceChildren(`${S.fileName} · ${n} lineup${n === 1 ? '' : 's'}`, S.dirty ? h('b', {}, ' · unsaved changes') : '');
+  document.title = (S.dirty ? '● ' : '') + 'Brimstone Lineups Editor';
+}
+function touch(rebuildMarkers){
+  S.dirty = true; updateStatus(); renderList(); renderMaps();
+  if (rebuildMarkers) renderMarkers();
+}
+function clean(){ S.dirty = false; updateStatus(); }
+
+/* ---------- loading / saving ---------- */
+function loadText(text, name){
+  const list = normalize(JSON.parse(text));
+  S.data = list; S.sel = null; S.arm = false; if (name) S.fileName = name;
+  const first = list.find(l => l.Map);
+  const maps = allMaps();
+  S.mapName = (first && maps.find(m => same(m.name, first.Map))?.name) || (maps[0] && maps[0].name) || null;
+  clean(); renderAll();
+}
+async function openFile(){
+  if (S.dirty && !confirm('Discard unsaved changes and open another file?')) return;
+  if (window.showOpenFilePicker){
+    try {
+      const [hd] = await showOpenFilePicker({types:JSON_TYPES});
+      const f = await hd.getFile();
+      loadText(await f.text(), f.name); S.handle = hd; updateStatus();
+      toast('Opened ' + f.name);
+      return;
+    } catch(e){ if (e.name === 'AbortError') return; }
+  }
+  $('#file').click();
+}
+$('#file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { loadText(await f.text(), f.name); S.handle = null; updateStatus(); toast('Opened ' + f.name); }
+  catch(err){ toast('Couldn’t read that file: ' + err.message, true); }
+  e.target.value = '';
+});
+
+function download(){
+  const url = URL.createObjectURL(new Blob([toJSON()], {type:'application/json'}));
+  const a = h('a', {href:url, download:'lineups.json'}); document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+async function save(){
+  try {
+    if (!S.handle && window.showSaveFilePicker){
+      S.handle = await showSaveFilePicker({suggestedName:'lineups.json', types:JSON_TYPES});
+      S.fileName = S.handle.name;
+    }
+    if (S.handle){
+      const w = await S.handle.createWritable(); await w.write(toJSON()); await w.close();
+      clean(); toast('Saved ' + S.handle.name);
+    } else {
+      download(); clean(); toast('Downloaded lineups.json — replace the old file with it');
+    }
+  } catch(e){
+    if (e.name !== 'AbortError'){ console.error(e); toast('Save failed: ' + e.message, true); }
+  }
+}
+$('#btnOpen').addEventListener('click', openFile);
+$('#btnSave').addEventListener('click', save);
+$('#btnDownload').addEventListener('click', () => { download(); clean(); toast('Downloaded lineups.json'); });
+$('#btnCopy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(toJSON()); toast('JSON copied'); }
+  catch(e){ toast('Couldn’t copy — use Download instead', true); }
+});
+window.addEventListener('beforeunload', e => { if (S.dirty){ e.preventDefault(); e.returnValue = ''; } });
+
+/* ---------- actions ---------- */
+function setArm(v){
+  S.arm = !!v && !!S.sel;
+  $('#stage').classList.toggle('arming', S.arm);
+  $('#armed').hidden = !S.arm;
+  if (armBtn) armBtn.classList.toggle('on', S.arm);
+}
+function select(l){
+  S.sel = l; setArm(false);
+  if (l && !same(l.Map, S.mapName)) S.mapName = l.Map;
+  renderAll();
+}
+function pickMap(name){
+  S.mapName = name;
+  if (S.sel && !same(S.sel.Map, name)) S.sel = null;
+  setArm(false); renderAll();
+}
+function addLineup(x, y){
+  const l = {Map:S.mapName, Site:S.lastSite, Location:'New spot', Duration:null, Note:'',
+             Agent:'Brimstone', Video:'', X:x, Y:y, OriginX:null, OriginY:null};
+  S.data.push(l); S.sel = l; S.dirty = true; renderAll();
+  setArm(true);
+  toast('Now click the map where you stand to set the START position');
+}
+
+/* ---------- render ---------- */
+function renderAll(){
+  updateStatus(); renderMaps(); renderMarkers(); renderForm(); renderList(); renderTool();
+}
+
+function renderTool(){
+  document.querySelectorAll('#tool button').forEach(b => b.classList.toggle('on', b.dataset.tool === S.tool));
+  $('#hint').textContent = S.tool === 'place'
+    ? 'Click map = landing spot, then click again = START position · drag to adjust'
+    : 'Click a circle to edit it · drag to move · clicking empty map deselects';
+}
+document.querySelectorAll('#tool button').forEach(b => b.addEventListener('click', () => { S.tool = b.dataset.tool; renderTool(); }));
+
+function renderMaps(){
+  $('#maps').replaceChildren(...allMaps().map(m => {
+    const n = S.data.filter(l => same(l.Map, m.name)).length;
+    return h('button', {class:'chip' + (same(m.name, S.mapName) ? ' on' : ''), type:'button', onclick:() => pickMap(m.name)},
+      m.name, n ? h('span', {class:'n'}, String(n)) : null);
+  }));
+}
+
+function setImage(url){
+  const stage = $('#stage'), img = $('#mapImg');
+  if (!url){ stage.classList.add('noimg-on'); stage.style.setProperty('--ratio', 1); img.removeAttribute('src'); return; }
+  stage.classList.remove('noimg-on');
+  if (img.getAttribute('src') === url) return;
+  img.classList.add('loading');
+  img.onload = () => { stage.style.setProperty('--ratio', img.naturalWidth / img.naturalHeight || 1); img.classList.remove('loading'); };
+  img.onerror = () => { stage.classList.add('noimg-on'); img.classList.remove('loading'); };
+  img.src = url;
+}
+
+function pctPos(x, y){ return `left:${x*100}%;top:${y*100}%`; }
+
+function renderMarkers(){
+  const m = allMaps().find(x => same(x.name, S.mapName));
+  setImage(m && m.img);
+  const box = $('#markers'); box.replaceChildren(); markerEls.clear();
+  for (const l of onMap()){
+    if (!hasPos(l)) continue;
+    const b = h('button', {
+      class:'marker' + (l === S.sel ? ' sel' : ''), type:'button',
+      style:`${pctPos(l.X, l.Y)};--c:${siteColor(l.Site)}`, 'aria-label':l.Location || 'spot'
+    }, h('span', {class:'tip'}, l.Location || '(unnamed)'));
+    b.addEventListener('pointerdown', e => beginDrag(e, b, l, 'land'));
+    b.addEventListener('click', e => { e.stopPropagation(); if (S.sel !== l) select(l); });
+    markerEls.set(l, b); box.append(b);
+  }
+  renderOverlay();
+}
+
+function renderOverlay(){
+  const box = $('#markers');
+  box.querySelectorAll('.origin').forEach(n => n.remove());
+  const s = S.sel;
+  if (s && same(s.Map, S.mapName) && s.OriginX != null && s.OriginY != null){
+    const o = h('button', {class:'origin', type:'button', style:pctPos(s.OriginX, s.OriginY), 'aria-label':'Start position'}, h('span', {class:'tip'}, 'Start'));
+    o.addEventListener('pointerdown', e => beginDrag(e, o, s, 'origin'));
+    o.addEventListener('click', e => e.stopPropagation());
+    box.append(o);
+  }
+  drawLine();
+}
+function drawLine(){
+  const lines = $('#lines'); lines.replaceChildren();
+  const s = S.sel;
+  if (s && hasPos(s) && s.OriginX != null && s.OriginY != null && same(s.Map, S.mapName)){
+    const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    ln.setAttribute('class', 'trail');
+    ln.setAttribute('x1', s.OriginX*100); ln.setAttribute('y1', s.OriginY*100);
+    ln.setAttribute('x2', s.X*100); ln.setAttribute('y2', s.Y*100);
+    lines.append(ln);
+  }
+}
+
+/* ---------- dragging ---------- */
+function beginDrag(e, el, l, kind){
+  if (e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  if (S.sel !== l){
+    S.sel = l; setArm(false);
+    markerEls.forEach((m, k) => m.classList.toggle('sel', k === l));
+    renderOverlay(); renderForm(); renderList();
+  }
+  const stage = $('#stage'), sx = e.clientX, sy = e.clientY; let moved = false;
+  el.setPointerCapture(e.pointerId);
+  const move = ev => {
+    if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
+    moved = true;
+    const r = stage.getBoundingClientRect();
+    const x = clamp((ev.clientX - r.left) / r.width), y = clamp((ev.clientY - r.top) / r.height);
+    if (kind === 'land'){ l.X = x; l.Y = y; } else { l.OriginX = x; l.OriginY = y; }
+    el.style.left = x*100 + '%'; el.style.top = y*100 + '%';
+    drawLine(); updateCoords();
+  };
+  const up = () => {
+    el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+    if (moved){ S.dragAt = performance.now(); touch(false); }
+  };
+  el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+}
+
+/* ---------- stage click ---------- */
+$('#stage').addEventListener('click', e => {
+  if (performance.now() - S.dragAt < 250) return;
+  const r = $('#stage').getBoundingClientRect();
+  const x = clamp((e.clientX - r.left) / r.width), y = clamp((e.clientY - r.top) / r.height);
+  if (S.arm && S.sel){
+    S.sel.OriginX = x; S.sel.OriginY = y; setArm(false); touch(false); renderOverlay(); updateCoords(); return;
+  }
+  if (S.sel && !hasPos(S.sel) && same(S.sel.Map, S.mapName)){
+    S.sel.X = x; S.sel.Y = y; touch(true); updateCoords(); return;
+  }
+  if (S.tool === 'place') addLineup(x, y);
+  else if (S.sel) select(null);
+});
+
+/* ---------- form ---------- */
+function updateCoords(){
+  const c = $('#coords'); if (!c) return;
+  const l = S.sel; if (!l) return;
+  const f = v => v == null ? '—' : v.toFixed(4);
+  c.textContent = `Spot   X ${f(l.X)}  Y ${f(l.Y)}\nStart  X ${f(l.OriginX)}  Y ${f(l.OriginY)}`;
+}
+
+function renderForm(){
+  const box = $('#form'); armBtn = null;
+  const l = S.sel;
+  if (!l){
+    box.replaceChildren(h('h2', {}, 'Edit lineup'), h('div', {class:'help'},
+      h('p', {}, 'Pick a map above, then ', h('b', {}, 'click on the map'), ' where the molly lands to add a spot.'),
+      h('p', {}, 'After the landing spot, click again where you ', h('b', {}, 'stand'), ' to set the START position. Then fill in the name, site, video link, duration and wait time here.'),
+      h('p', {}, 'Drag any circle to nudge it. ', h('kbd', {}, 'Esc'), ' deselects. Press ', h('b', {}, 'Save'), ' when you’re done.')));
+    return;
+  }
+  const text = (key, props, onchange) => {
+    const i = h('input', {type:'text', ...props}); i.value = l[key] ?? '';
+    i.addEventListener('input', () => { l[key] = i.value; touch(true); onchange && onchange(i.value); });
+    return i;
+  };
+  const number = (key, props) => {
+    const i = h('input', {type:'number', step:'0.1', min:'0', inputmode:'decimal', ...props}); i.value = l[key] ?? '';
+    i.addEventListener('input', () => { l[key] = i.value === '' ? null : Number(i.value); touch(false); });
+    return i;
+  };
+  const field = (label, input, help) => h('label', {class:'f'}, h('span', {class:'k'}, label), input, help);
+
+  const calcBox = h('div', {class:'calc'});
+  const updateCalc = () => {
+    const w = waitFor(l);
+    calcBox.replaceChildren(h('b', {}, w == null ? '—' : fmt(w) + 's'),
+      h('small', {}, w == null ? 'enter the air time' : `auto · ${SPIKE} − ${DEFUSE} − (${fmt(l.Duration)} + ${BURN}) · not halved`),
+      w == null ? null : h('small', {style:'color:#ffb347'}, '🔊 ' + cueText(w)));
+  };
+  const durInput = number('Duration'); durInput.addEventListener('input', updateCalc);
+  const mapSel = h('select', {}, ...allMaps().map(m => h('option', {value:m.name, selected:same(m.name, l.Map)}, m.name)));
+  mapSel.addEventListener('change', () => { l.Map = mapSel.value; S.mapName = mapSel.value; S.dirty = true; renderAll(); });
+
+  const vstat = h('small', {});
+  const showVideo = () => {
+    const v = l.Video;
+    if (!v){ vstat.className = ''; vstat.textContent = 'Paste the unlisted YouTube link'; }
+    else if (ytParse(v)){ vstat.className = 'ok'; vstat.textContent = '✓ Video recognised'; }
+    else { vstat.className = 'bad'; vstat.textContent = 'Not a YouTube link I can read'; }
+  };
+  const origin = h('textarea', {rows:'2', placeholder:'Optional, e.g. A Main behind the first box, crosshair on the vent'});
+  origin.value = l.Note || '';
+  origin.addEventListener('input', () => { l.Note = origin.value; touch(false); });
+
+  armBtn = h('button', {class:'btn sm' + (S.arm ? ' on' : ''), type:'button', onclick:() => setArm(!S.arm)}, l.OriginX == null ? '⚑ Set START on map' : 'Move START on map');
+
+  box.replaceChildren(
+    h('h2', {}, 'Edit lineup'),
+    field('Spot name (label)', text('Location', {id:'f-location', placeholder:'e.g. Heaven, Default plant, Back site'})),
+    h('div', {class:'row'},
+      field('Site', text('Site', {list:'dlSites', placeholder:'A / B / C / Mid'}, v => { if (v) S.lastSite = v; })),
+      field('Map', mapSel)),
+    h('div', {class:'row'},
+      field('Duration — air time (s)', durInput, h('small', {}, 'fire → lands (burn adds ' + BURN + 's)')),
+      h('div', {class:'f'}, h('span', {class:'k'}, 'Wait before firing'), calcBox)),
+    field('Starting position note (optional)', origin),
+    h('div', {class:'btns'}, armBtn,
+      h('button', {class:'btn sm', type:'button', onclick:() => { l.OriginX = l.OriginY = null; setArm(false); touch(false); renderOverlay(); updateCoords(); }}, 'Clear start')),
+    h('div', {class:'coords', id:'coords'}),
+    field('YouTube video (unlisted)', text('Video', {placeholder:'https://youtu.be/…'}, showVideo), vstat),
+    field('Agent', text('Agent', {list:'dlAgents'}), h('small', {}, 'for future use')),
+    h('div', {class:'btns'},
+      h('button', {class:'btn sm', type:'button', onclick:() => {
+        const c = {...l, Location:(l.Location || 'Spot') + ' (copy)'};
+        if (hasPos(c)){ c.X = clamp(c.X + 0.025); c.Y = clamp(c.Y + 0.025); }
+        S.data.push(c); S.sel = c; S.dirty = true; renderAll();
+      }}, 'Duplicate'),
+      h('button', {class:'btn sm danger', type:'button', onclick:() => {
+        if (!confirm(`Delete “${l.Location || 'this spot'}”?`)) return;
+        S.data.splice(S.data.indexOf(l), 1); S.sel = null; S.dirty = true; renderAll();
+      }}, 'Delete'),
+      h('button', {class:'btn sm', type:'button', onclick:() => select(null)}, 'Done')));
+  showVideo(); updateCoords(); updateCalc();
+}
+
+function renderList(){
+  const box = $('#list'), items = onMap();
+  const head = h('h2', {}, `Lineups on ${S.mapName || '…'}`);
+  if (!items.length){ box.replaceChildren(head, h('p', {class:'empty'}, 'None yet — click the map to add the first one.')); return; }
+  const groups = new Map();
+  items.slice().sort((a,b) => siteRank(a.Site) - siteRank(b.Site) || a.Site.localeCompare(b.Site) || a.Location.localeCompare(b.Location))
+    .forEach(l => { const k = l.Site || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); });
+  const out = [head];
+  for (const [site, arr] of groups){
+    out.push(h('h3', {}, siteLabel(site)));
+    arr.forEach(l => out.push(h('button', {
+      type:'button', class:'item' + (l === S.sel ? ' sel' : ''), style:`--c:${siteColor(l.Site)}`, onclick:() => select(l)
+    }, h('span', {class:'dot'}), l.Location || '(unnamed)',
+       h('span', {class:'meta'}, [hasPos(l) ? '' : 'not placed', l.Agent && l.Agent.toLowerCase() !== 'brimstone' ? l.Agent : '', l.Video ? '▶' : ''].filter(Boolean).join(' · ')))));
+  }
+  box.replaceChildren(...out);
+}
+
+/* ---------- keys ---------- */
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (e.target.matches && e.target.matches('input,textarea,select')){ e.target.blur(); return; }
+  if (S.arm) setArm(false); else if (S.sel) select(null);
+});
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's'){ e.preventDefault(); save(); }
+});
+
+/* ---------- map list from valorant-api ---------- */
+async function fetchMaps(){
+  const key = 'vlr-maps-v1';
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 7000);
+    const r = await fetch('https://valorant-api.com/v1/maps', {signal:ctl.signal}); clearTimeout(t);
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    let list = (j.data || []).filter(m => m.displayIcon && m.tacticalDescription);
+    if (!list.length) list = (j.data || []).filter(m => m.displayIcon && !/range/i.test(m.displayName));
+    const maps = list.map(m => ({name:m.displayName, img:m.displayIcon}));
+    try { localStorage.setItem(key, JSON.stringify(maps)); } catch(e){}
+    return maps;
+  } catch(e){
+    try { const c = JSON.parse(localStorage.getItem(key)); if (Array.isArray(c) && c.length) return c; } catch(_){}
+    return FALLBACK_MAPS.map(n => ({name:n, img:''}));
+  }
+}
+
+/* ---------- go ---------- */
+(async function init(){
+  const [maps, res] = await Promise.all([
+    fetchMaps(),
+    fetch(DATA_URL, {cache:'no-store'}).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).catch(e => e)
+  ]);
+  S.apiMaps = maps;
+  if (res instanceof Error){
+    S.mapName = maps[0] && maps[0].name;
+    renderAll();
+    toast('Couldn’t auto-load lineups.json — use Open… to pick it, or start adding spots.', true);
+  } else {
+    try { loadText(res, DATA_URL); }
+    catch(e){ S.mapName = maps[0] && maps[0].name; renderAll(); toast('lineups.json couldn’t be read: ' + e.message, true); }
+  }
+})();
+})();
+</script>
+</body>
+</html>

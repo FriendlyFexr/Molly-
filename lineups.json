@@ -1,0 +1,70 @@
+[
+  {
+    "Map": "Haven",
+    "Site": "A",
+    "Name": "Close Plant",
+    "Location": {
+      "X": 0.4222,
+      "Y": 0.1445
+    },
+    "Duration": 4.35,
+    "Origin": {
+      "X": 0.6626,
+      "Y": 0.2732
+    },
+    "Note": "",
+    "Agent": "Brimstone",
+    "Video": "https://youtu.be/ZlBw7XDsLU4"
+  },
+  {
+    "Map": "Haven",
+    "Site": "A",
+    "Name": "Default",
+    "Location": {
+      "X": 0.3996,
+      "Y": 0.1818
+    },
+    "Duration": 3.88,
+    "Origin": {
+      "X": 0.6592,
+      "Y": 0.3294
+    },
+    "Note": "",
+    "Agent": "Brimstone",
+    "Video": "https://youtu.be/9k8nJKnefMY"
+  },
+  {
+    "Map": "Haven",
+    "Site": "A",
+    "Name": "Inner Default",
+    "Location": {
+      "X": 0.3969,
+      "Y": 0.1445
+    },
+    "Duration": null,
+    "Origin": {
+      "X": 0.6476,
+      "Y": 0.473
+    },
+    "Note": "- Must aim carefully",
+    "Agent": "Brimstone",
+    "Video": "https://youtu.be/9k8nJKnefMY"
+  },
+  {
+    "Map": "Haven",
+    "Site": "A",
+    "Name": "Open",
+    "Location": {
+      "X": 0.4076,
+      "Y": 0.106
+    },
+    "Duration": 5.15,
+    "Origin": {
+      "X": 0.6609,
+      "Y": 0.3317
+    },
+    "Note": "- Cannot aim while ulting\n- Must aim carefully",
+    "Agent": "Brimstone",
+    "Video": "https://youtu.be/oJjuhbwgYpg"
+  }
+]
