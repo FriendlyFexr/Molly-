@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lineup Packs</title>
+<style>
+:root{
+  --bg:#0f1923; --panel:#162330; --panel2:#1d2f3f; --line:#2c4458;
+  --text:#ece8e1; --muted:#8fa1b0; --accent:#ff4655; --ok:#5fe3a1; --gold:#ffd166;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:radial-gradient(1200px 600px at 10% -10%,#1b2d3d 0,transparent 60%),var(--bg);color:var(--text);min-height:100vh;font:15px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+h1,h2,h3{margin:0;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+a{color:inherit}
+.top{position:sticky;top:0;z-index:40;background:rgba(15,25,35,.93);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.topin{max-width:1000px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px}
+.brand .mark{width:12px;height:12px;background:var(--accent);transform:rotate(45deg)}
+.brand h1{font-size:22px}.brand h1 em{font-style:normal;color:var(--accent)}
+.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wrap{max-width:1000px;margin:0 auto;padding:18px 20px 40px}
+.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 12px;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}
+.btn:hover{border-color:var(--accent)}
+.btn.sm{padding:4px 10px;font-size:13px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.btn.danger:hover{background:#4a1d26;border-color:var(--accent)}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.note{color:var(--muted);font-size:13px}.note.bad,.bad{color:#ff8a94}.ok{color:var(--ok)}
+
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+input[type=text],input[type=search],input[type=email],input[type=password],select,textarea{background:#0f1b26;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font:inherit}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
+.filters input[type=search]{flex:1 1 220px}
+.vchip{display:inline-flex;align-items:center;gap:6px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font:inherit;cursor:pointer}
+.vchip[aria-pressed=true]{background:rgba(255,209,102,.15);border-color:var(--gold);color:var(--gold);font-weight:700}
+
+.pack{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+.pack.ver{border-color:rgba(255,209,102,.6);box-shadow:0 0 0 1px rgba(255,209,102,.15)}
+.ptop{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ptitle{font-size:18px;font-weight:700;margin:0}
+.vbadge{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#2a1f00;background:var(--gold);border-radius:4px;padding:2px 8px;font-weight:800}
+.vbadge[hidden]{display:none}
+.pmeta{color:var(--muted);font-size:13px;margin:4px 0 6px}
+.pdesc{margin:0 0 10px;white-space:pre-wrap}
+.pacts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.switch{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--gold);cursor:pointer;border:1px dashed rgba(255,209,102,.5);border-radius:6px;padding:3px 9px}
+.owner-tag{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.pbody{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.pbody[hidden]{display:none}
+.lrow{display:flex;gap:10px;align-items:flex-start;padding:8px;border-radius:6px}
+.lrow:hover{background:var(--panel2)}
+.lrow input{margin-top:4px}
+.linfo{flex:1;min-width:0}
+.lname{font-weight:600}
+.lmeta{color:var(--muted);font-size:12px}
+.lnote{color:var(--muted);font-size:13px;white-space:pre-wrap}
+.lacts{display:flex;gap:6px;flex-wrap:wrap}
+.lfoot{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+.empty{text-align:center;color:var(--muted);padding:40px 10px}
+.foot{margin-top:26px;text-align:center;color:var(--muted);font-size:12px}
+.foot a{cursor:pointer}
+
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(620px,94vw);max-height:90vh}
+dialog::backdrop{background:rgba(0,0,0,.65)}
+dialog h2{font-size:16px;margin-bottom:6px}
+.f{display:block;margin:0 0 10px}
+.f .k{display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.f input,.f textarea,.f select{width:100%}
+.pick{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:#0f1b26;padding:4px}
+.pick h3{font-size:11px;color:var(--muted);margin:8px 6px 2px}
+.prow{display:flex;gap:8px;align-items:center;padding:4px 6px;border-radius:5px;cursor:pointer}
+.prow:hover{background:var(--panel2)}
+.drow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.drow.end{justify-content:flex-end}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+
+#setup ol{padding-left:20px}
+#setup li{margin-bottom:8px}
+#setup pre{background:#0b131b;border:1px solid var(--line);border-radius:6px;padding:10px;overflow:auto;max-height:260px;font:12px/1.45 ui-monospace,Consolas,monospace}
+code{background:#0b131b;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px}
+#toast{position:fixed;right:18px;bottom:18px;background:#0b121a;border:1px solid var(--line);border-left:4px solid var(--ok);padding:10px 14px;border-radius:6px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:80;max-width:min(420px,90vw)}
+#toast.show{opacity:1;transform:none}#toast.err{border-left-color:var(--accent)}
+</style>
+</head>
+<body>
+<header class="top"><div class="topin">
+  <div class="brand"><span class="mark"></span><h1>Lineup <em>Packs</em></h1></div>
+  <div class="actions">
+    <span class="note" id="count"></span>
+    <button class="btn sm primary" id="btnNew" type="button">＋ Upload pack</button>
+    <a class="btn sm" href="index.html">← Viewer</a>
+    <a class="btn sm" href="editor.html">✎ Editor</a>
+  </div>
+</div></header>
+
+<div class="wrap">
+  <section id="setup" class="card" hidden>
+    <h2 style="margin-bottom:8px">One-time setup (about 5 minutes)</h2>
+    <p class="note">Packs are stored in a free Supabase database so other people can see and download them. Until this is set up the page can’t load or post packs.</p>
+    <ol>
+      <li>Create a free project at <a href="https://supabase.com" target="_blank" rel="noopener">supabase.com</a>.</li>
+      <li>Open <b>SQL Editor</b>, paste the SQL below, change the owner email in it to yours, and press <b>Run</b>. <button class="btn sm" id="btnCopySql" type="button">Copy SQL</button></li>
+      <li>Go to <b>Authentication → Users → Add user</b>. Use the same owner email plus a password, and tick auto-confirm. Then turn off new sign-ups (Authentication → Sign In / Providers) so nobody else can create accounts.</li>
+      <li>Go to <b>Project Settings → API</b>. Copy the <b>Project URL</b> and the <b>anon / publishable key</b> into the top of this file (<code>SUPABASE_URL</code>, <code>SUPABASE_KEY</code>), set <code>OWNER_EMAIL</code> to your email, and upload it to GitHub again.</li>
+    </ol>
+    <pre id="sqlText"></pre>
+  </section>
+
+  <section id="main" hidden>
+    <div class="filters">
+      <input type="search" id="q" placeholder="Search packs or authors…" aria-label="Search">
+      <select id="fAgent" aria-label="Agent"><option value="">All agents</option></select>
+      <select id="fMap" aria-label="Map"><option value="">All maps</option></select>
+      <select id="fSort" aria-label="Sort"><option value="new">Newest</option><option value="dl">Most downloaded</option></select>
+      <button class="vchip" id="fVerified" type="button" aria-pressed="false" title="Show only packs Fexr has verified">✔ Fexr Verified</button>
+    </div>
+    <div id="packs"></div>
+  </section>
+
+  <div class="foot"><span id="ownerState"></span> <a id="ownerLink">Owner sign-in</a></div>
+</div>
+
+<div id="toast" role="status"></div>
+
+<script>
+(() => {
+'use strict';
+
+/* ============ CONFIG — fill these in after the one-time Supabase setup ============ */
+const SUPABASE_URL = 'https://YOUR-PROJECT.supabase.co';
+const SUPABASE_KEY = 'YOUR-ANON-OR-PUBLISHABLE-KEY';
+const OWNER_EMAIL  = 'you@example.com';      // same email as in uploads-setup.sql
+/* ================================================================================== */
+const DATA_URL = 'lineups.json';
+const SETUP_SQL = `-- Brimstone lineup packs — one-time Supabase setup.
+-- Supabase dashboard → SQL Editor → New query → paste this whole file → Run.
+--
+-- STEP 1: change the email below to the email you will sign in with as the owner.
+-- Only that signed-in account can mark packs "Fexr Verified" or delete packs. Everyone else can only read and upload.
+
+create or replace function public.is_owner() returns boolean
+language sql stable as $$
+  select coalesce(auth.jwt() ->> 'email', '') = 'you@example.com'   -- <== CHANGE THIS EMAIL
+$$;
+
+create table if not exists public.packs (
+  id          uuid primary key default gen_random_uuid(),
+  created_at  timestamptz not null default now(),
+  title       text not null check (char_length(title)  between 1 and 80),
+  author      text not null check (char_length(author) between 1 and 40),
+  description text not null default '' check (char_length(description) <= 500),
+  agents      text[] not null default '{}' check (cardinality(agents) <= 12),
+  maps        text[] not null default '{}' check (cardinality(maps)   <= 20),
+  lineups     jsonb  not null check (
+                jsonb_typeof(lineups) = 'array'
+                and jsonb_array_length(lineups) between 1 and 100
+                and octet_length(lineups::text) < 300000),
+  lineup_count int generated always as (jsonb_array_length(lineups)) stored,
+  verified    boolean not null default false,
+  downloads   int not null default 0
+);
+
+alter table public.packs enable row level security;
+
+drop policy if exists "anyone can read packs"    on public.packs;
+drop policy if exists "anyone can upload packs"  on public.packs;
+drop policy if exists "owner can edit packs"     on public.packs;
+drop policy if exists "owner can delete packs"   on public.packs;
+
+create policy "anyone can read packs"   on public.packs for select using (true);
+-- uploads always start unverified with zero downloads
+create policy "anyone can upload packs" on public.packs for insert with check (verified = false and downloads = 0);
+create policy "owner can edit packs"    on public.packs for update using (public.is_owner()) with check (public.is_owner());
+create policy "owner can delete packs"  on public.packs for delete using (public.is_owner());
+
+grant select, insert         on public.packs to anon, authenticated;
+grant update, delete         on public.packs to authenticated;
+
+-- download counter: anyone can bump it, nothing else
+create or replace function public.bump_downloads(p uuid) returns void
+language sql security definer set search_path = public as $$
+  update public.packs set downloads = downloads + 1 where id = p;
+$$;
+grant execute on function public.bump_downloads(uuid) to anon, authenticated;
+`;
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+function h(tag, props, ...kids){
+  const e = document.createElement(tag);
+  for (const [k,v] of Object.entries(props || {})){
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()){ if (k != null && k !== false) e.append(k); }
+  return e;
+}
+const str = v => v == null ? '' : String(v).trim();
+const num = v => { if (v === '' || v == null) return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+const fmt = n => n == null ? '—' : String(Math.round(n * 100) / 100);
+const same = (a,b) => str(a).toLowerCase() === str(b).toLowerCase();
+let toastT;
+function toast(msg, err){ const t = $('#toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : ''); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), err ? 5500 : 2800); }
+
+function ytId(v){
+  v = str(v); if (!v) return null;
+  if (/^[\w-]{11}$/.test(v)) return v;
+  let u; try { u = new URL(/^https?:\/\//i.test(v) ? v : 'https://' + v); } catch(e){ return null; }
+  const host = u.hostname.replace(/^(www|m)\./,'');
+  let id = null;
+  if (host === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
+  else if (host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')){
+    if (u.pathname === '/watch') id = u.searchParams.get('v');
+    else { const m = u.pathname.match(/^\/(embed|shorts|live|v)\/([\w-]{11})/); if (m) id = m[2]; }
+  }
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
+}
+function ago(iso){
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (!(s >= 0)) return '';
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.floor(s / 60) + ' min ago';
+  if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+  if (s < 2592000) return Math.floor(s / 86400) + ' d ago';
+  return new Date(iso).toLocaleDateString();
+}
+const safeName = t => (str(t).replace(/[^\p{L}\p{N} ._-]+/gu, '').trim().slice(0, 60)) || 'lineup';
+
+const STORE_KEY = 'brimstoneLineups.v1';          // lineups live in this browser's localStorage under this key
+const KNOWN = ['Map','Site','Name','Location','Duration','Wait','Origin','Note','Agent','Video','X','Y','OriginX','OriginY'];
+const r4 = v => v == null ? null : Math.round(v * 1e4) / 1e4;
+function pt(o){
+  if (!o || typeof o !== 'object') return [null,null];
+  return [num(o.X ?? o.x), num(o.Y ?? o.y)];
+}
+function normalizeOne(r){
+  // new format: Name, Location {X,Y}, Origin {X,Y}, Note.  Older flat format (X,Y,OriginX,OriginY, text Origin) still loads.
+  let [X,Y] = pt(r.Location); if (X == null){ X = num(r.X); Y = num(r.Y); }
+  let [OX,OY] = pt(r.Origin); if (OX == null){ OX = num(r.OriginX); OY = num(r.OriginY); }
+  const o = {...r}; delete o.Name; delete o.Origin; delete o.Note;
+  return Object.assign(o, {
+    Map:str(r.Map), Site:str(r.Site),
+    Location:str(r.Name) || (typeof r.Location === 'string' ? str(r.Location) : ''),
+    Duration:num(r.Duration),
+    Note:str(r.Note) || (typeof r.Origin === 'string' ? str(r.Origin) : ''),
+    Agent:str(r.Agent) || 'Brimstone', Video:str(r.Video), X, Y, OriginX:OX, OriginY:OY
+  });
+}
+function listFrom(raw){   // a list, {lineups:[…]}, or a single lineup object
+  const arr = Array.isArray(raw) ? raw
+    : raw && Array.isArray(raw.lineups) ? raw.lineups
+    : raw && typeof raw === 'object' && 'Map' in raw ? [raw] : null;
+  if (!arr) throw new Error('Expected a list of lineups.');
+  return arr.filter(r => r && typeof r === 'object');
+}
+const normalize = raw => listFrom(raw).map(normalizeOne);
+function serialize(l){
+  const o = {Map:l.Map, Site:l.Site, Name:l.Location,
+             Location:{X:r4(l.X), Y:r4(l.Y)},
+             Duration:l.Duration,
+             Origin:{X:r4(l.OriginX), Y:r4(l.OriginY)},
+             Note:l.Note, Agent:l.Agent, Video:l.Video};
+  for (const k of Object.keys(l)) if (!KNOWN.includes(k) && k[0] !== '_') o[k] = l[k];
+  return o;
+}
+const toJSON = list => JSON.stringify(list.map(serialize), null, 2) + '\n';
+
+function loadStored(){
+  try { const t = localStorage.getItem(STORE_KEY); return t == null ? null : normalize(JSON.parse(t)); }
+  catch(e){ return null; }
+}
+function saveStored(list){
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(list.map(serialize))); return true; }
+  catch(e){ return false; }
+}
+function clearStored(){ try { localStorage.removeItem(STORE_KEY); } catch(e){} }
+
+const sig = l => JSON.stringify([l.Map, l.Site, l.Location, r4(l.X), r4(l.Y), r4(l.OriginX), r4(l.OriginY), l.Agent]);
+function mergeLists(cur, add){ const seen = new Set(cur.map(sig)); return cur.concat(add.filter(x => !seen.has(sig(x)))); }
+
+function downloadText(text, name){
+  const url = URL.createObjectURL(new Blob([text], {type:'application/json'}));
+  const a = h('a', {href:url, download:name}); document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+async function copyText(text){
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch(e){
+    try { const t = h('textarea', {style:'position:fixed;opacity:0'}); t.value = text; document.body.append(t); t.select();
+          const ok = document.execCommand('copy'); t.remove(); return ok; }
+    catch(_){ return false; }
+  }
+}
+const AGENTS = {
+  Brimstone:{ability:'Incendiary',   burn:7},
+  Viper:    {ability:'Snake Bite',   burn:8},
+  Phoenix:  {ability:'Hot Hands',    burn:4},
+  Raze:     {ability:'Paint Shells', burn:0},    // bursts on impact, no lingering area
+  Killjoy:  {ability:'Nanoswarm',    burn:4.5}
+};
+
+/* a lineup from someone else's pack: keep only known fields, clamp coordinates, cap text lengths */
+function cleanOne(r){
+  if (!r || typeof r !== 'object') return null;
+  const n = normalizeOne(r), cl = v => v == null ? null : Math.min(1, Math.max(0, v));
+  return {Map:n.Map.slice(0,40), Site:n.Site.slice(0,20), Location:n.Location.slice(0,80), Duration:n.Duration,
+          Note:n.Note.slice(0,500), Agent:n.Agent.slice(0,30), Video:n.Video.slice(0,200),
+          X:cl(n.X), Y:cl(n.Y), OriginX:cl(n.OriginX), OriginY:cl(n.OriginY)};
+}
+
+/* ---------- Supabase (plain REST, no SDK) ---------- */
+const configured = !/YOUR-PROJECT/.test(SUPABASE_URL) && !/^YOUR-/.test(SUPABASE_KEY);
+const SESS_KEY = 'fexr.session';
+const sess = {
+  get(){ try { return JSON.parse(localStorage.getItem(SESS_KEY)); } catch(e){ return null; } },
+  set(v){ try { v ? localStorage.setItem(SESS_KEY, JSON.stringify(v)) : localStorage.removeItem(SESS_KEY); } catch(e){} }
+};
+const toSess = j => ({access_token:j.access_token, refresh_token:j.refresh_token,
+  expires_at:j.expires_at || (Math.floor(Date.now() / 1000) + (j.expires_in || 3600)), email:(j.user && j.user.email) || ''});
+async function authCall(grant, body){
+  const r = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=${grant}`, {
+    method:'POST', headers:{apikey:SUPABASE_KEY, 'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error_description || j.msg || j.message || 'Sign-in failed');
+  return toSess(j);
+}
+async function token(){
+  let s = sess.get(); if (!s) return null;
+  if (s.expires_at - Date.now() / 1000 < 60){
+    try { const n = await authCall('refresh_token', {refresh_token:s.refresh_token}); n.email = n.email || s.email; sess.set(n); s = n; }
+    catch(e){ sess.set(null); return null; }
+  }
+  return s.access_token;
+}
+const isOwner = () => { const s = sess.get(); return !!s && same(s.email, OWNER_EMAIL); };
+async function api(path, {method = 'GET', body, auth = false, prefer} = {}){
+  const headers = {apikey:SUPABASE_KEY};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (prefer) headers.Prefer = prefer;
+  if (auth){ const t = await token(); if (t) headers.Authorization = 'Bearer ' + t; }
+  const r = await fetch(SUPABASE_URL + '/rest/v1/' + path, {method, headers, body:body === undefined ? undefined : JSON.stringify(body)});
+  if (!r.ok){ let m = ''; try { m = (await r.json()).message || ''; } catch(e){} throw new Error(m || 'HTTP ' + r.status); }
+  const t = await r.text(); return t ? JSON.parse(t) : null;
+}
+
+/* ---------- state ---------- */
+const state = {packs:[], q:'', agent:'', map:'', sort:'new', verified:false, open:new Set()};
+const cache = new Map(), refs = new Map(), bumped = new Set();
+const LIST_COLS = 'id,created_at,title,author,description,agents,maps,lineup_count,verified,downloads';
+
+async function loadPacks(){
+  state.packs = await api(`packs?select=${LIST_COLS}&order=created_at.desc&limit=500`) || [];
+  const maps = [...new Set(state.packs.flatMap(p => p.maps || []))].sort();
+  const sel = $('#fMap'), cur = sel.value;
+  sel.replaceChildren(h('option', {value:''}, 'All maps'), ...maps.map(m => h('option', {value:m}, m)));
+  sel.value = maps.includes(cur) ? cur : ''; state.map = sel.value;
+}
+async function getLineups(id){
+  if (cache.has(id)) return cache.get(id);
+  const rows = await api(`packs?id=eq.${encodeURIComponent(id)}&select=lineups`);
+  const list = ((rows && rows[0] && rows[0].lineups) || []).slice(0, 100).map(cleanOne).filter(Boolean);
+  cache.set(id, list); return list;
+}
+function bump(id){
+  if (bumped.has(id)) return; bumped.add(id);
+  api('rpc/bump_downloads', {method:'POST', body:{p:id}}).then(() => {
+    const p = state.packs.find(x => x.id === id); if (!p) return;
+    p.downloads = (p.downloads || 0) + 1;
+    const r = refs.get(id); if (r) r.dl.textContent = p.downloads;
+  }).catch(() => {});
+}
+
+/* ---------- my library (what the viewer/editor read) ---------- */
+async function fetchPublished(){
+  try { const r = await fetch(DATA_URL, {cache:'no-store'}); if (r.ok) return normalize(await r.json()); } catch(e){}
+  return [];
+}
+async function getLibrary(){ return loadStored() || await fetchPublished(); }
+async function addToLibrary(list){
+  const lib = await getLibrary();
+  const next = mergeLists(lib, list.map(l => ({...l})));
+  const added = next.length - lib.length;
+  if (!saveStored(next)){ toast('Browser storage is blocked — use Download instead', true); return; }
+  toast(added ? `Added ${added} lineup${added === 1 ? '' : 's'} to your library` + (added < list.length ? ` (${list.length - added} already there)` : '') + ' — open the Viewer to see them'
+              : 'Already in your library');
+}
+
+/* ---------- rendering ---------- */
+function visiblePacks(){
+  const q = state.q.trim().toLowerCase();
+  const a = state.packs.filter(p =>
+    (!state.verified || p.verified) &&
+    (!state.agent || (p.agents || []).some(x => same(x, state.agent))) &&
+    (!state.map || (p.maps || []).some(x => same(x, state.map))) &&
+    (!q || (p.title + ' ' + p.author + ' ' + (p.description || '')).toLowerCase().includes(q)));
+  a.sort(state.sort === 'dl' ? (x, y) => (y.downloads || 0) - (x.downloads || 0) : (x, y) => y.created_at.localeCompare(x.created_at));
+  return a;
+}
+function renderPacks(){
+  const list = visiblePacks(); refs.clear();
+  $('#count').textContent = `${list.length} pack${list.length === 1 ? '' : 's'}`;
+  $('#packs').replaceChildren(...(list.length ? list.map(packCard)
+    : [h('div', {class:'empty'}, state.packs.length ? 'No packs match these filters.' : 'No packs yet — be the first to upload one.')]));
+}
+
+function lineupRow(l, boxes, p){
+  const cb = h('input', {type:'checkbox', 'aria-label':'Select ' + (l.Location || 'lineup')}); boxes.push({cb, l});
+  const id = ytId(l.Video);
+  return h('div', {class:'lrow'}, cb,
+    h('div', {class:'linfo'},
+      h('div', {class:'lname'}, l.Location || 'Unnamed spot'),
+      h('div', {class:'lmeta'}, [l.Map, l.Site && (/^[a-z]$/i.test(l.Site) ? 'Site ' + l.Site.toUpperCase() : l.Site), l.Agent, l.Duration != null && 'air ' + fmt(l.Duration) + 's'].filter(Boolean).join(' · '),
+        id ? [' · ', h('a', {href:'https://www.youtube.com/watch?v=' + id, target:'_blank', rel:'noopener noreferrer'}, '▶ video')] : null),
+      l.Note ? h('div', {class:'lnote'}, l.Note) : null),
+    h('div', {class:'lacts'},
+      h('button', {class:'btn sm', type:'button', title:'Download just this lineup', onclick:() => { downloadText(toJSON([l]), safeName(l.Location) + '.json'); bump(p.id); }}, 'Download'),
+      h('button', {class:'btn sm', type:'button', title:'Add just this lineup to your library', onclick:async () => { await addToLibrary([l]); bump(p.id); }}, 'Add to mine'),
+      h('button', {class:'btn sm', type:'button', title:'Copy this lineup as JSON', onclick:async () => toast(await copyText(toJSON([l])) ? 'Lineup copied' : 'Couldn’t copy', false)}, 'Copy')));
+}
+function renderLineups(body, p, list){
+  if (!list.length){ body.replaceChildren(h('p', {class:'note'}, 'This pack has no readable lineups.')); return; }
+  const boxes = [];
+  const all = h('input', {type:'checkbox', 'aria-label':'Select all'});
+  all.addEventListener('change', () => boxes.forEach(b => { b.cb.checked = all.checked; }));
+  const chosen = () => { const c = boxes.filter(b => b.cb.checked).map(b => b.l); if (!c.length) toast('Tick the lineups you want first', true); return c; };
+  body.replaceChildren(
+    ...list.map(l => lineupRow(l, boxes, p)),
+    h('div', {class:'lfoot'}, h('label', {class:'note'}, all, ' Select all'),
+      h('button', {class:'btn sm', type:'button', onclick:() => { const c = chosen(); if (c.length){ downloadText(toJSON(c), safeName(p.title) + ' (selection).json'); bump(p.id); } }}, 'Download selected'),
+      h('button', {class:'btn sm', type:'button', onclick:async () => { const c = chosen(); if (c.length){ await addToLibrary(c); bump(p.id); } }}, 'Add selected to mine')));
+}
+
+function packCard(p){
+  const dl = h('span', {}, String(p.downloads || 0));
+  const body = h('div', {class:'pbody', hidden:true});
+  const toggle = h('button', {class:'btn sm', type:'button'}, 'Unpack ▾');
+  async function open(){
+    state.open.add(p.id); toggle.textContent = 'Pack up ▴'; body.hidden = false;
+    body.replaceChildren(h('p', {class:'note'}, 'Loading…'));
+    try { renderLineups(body, p, await getLineups(p.id)); }
+    catch(e){ body.replaceChildren(h('p', {class:'note bad'}, 'Couldn’t load this pack: ' + e.message)); }
+  }
+  function close(){ state.open.delete(p.id); toggle.textContent = 'Unpack ▾'; body.hidden = true; }
+  toggle.addEventListener('click', () => state.open.has(p.id) ? close() : open());
+
+  const badge = h('span', {class:'vbadge', hidden:!p.verified, title:'Checked and approved by Fexr'}, '✔ Fexr Verified');
+  const acts = h('div', {class:'pacts'}, toggle,
+    h('button', {class:'btn sm', type:'button', onclick:async () => {
+      try { const l = await getLineups(p.id); downloadText(toJSON(l), safeName(p.title) + '.json'); bump(p.id); } catch(e){ toast('Couldn’t download: ' + e.message, true); }
+    }}, 'Download pack'),
+    h('button', {class:'btn sm', type:'button', onclick:async () => {
+      try { const l = await getLineups(p.id); await addToLibrary(l); bump(p.id); } catch(e){ toast('Couldn’t add: ' + e.message, true); }
+    }}, 'Add all to mine'));
+  const card = h('article', {class:'pack' + (p.verified ? ' ver' : '')},
+    h('div', {class:'ptop'}, h('h2', {class:'ptitle'}, p.title), badge),
+    h('div', {class:'pmeta'}, [`by ${p.author}`, ago(p.created_at), (p.agents || []).join(', '), (p.maps || []).join(', '),
+        `${p.lineup_count} lineup${p.lineup_count === 1 ? '' : 's'}`].filter(Boolean).join(' · '), ' · ⬇ ', dl),
+    p.description ? h('p', {class:'pdesc'}, p.description) : null,
+    acts, body);
+
+  if (isOwner()){
+    const cb = h('input', {type:'checkbox'}); cb.checked = !!p.verified;
+    cb.addEventListener('change', async () => {
+      const want = cb.checked;
+      try {
+        const rows = await api('packs?id=eq.' + encodeURIComponent(p.id), {method:'PATCH', auth:true, prefer:'return=representation', body:{verified:want}});
+        if (!rows || !rows.length) throw new Error('Not allowed — sign in as the owner again');
+        p.verified = want; card.classList.toggle('ver', want); badge.hidden = !want;
+        toast(want ? 'Marked Fexr Verified' : 'Verification removed');
+      } catch(e){ cb.checked = !want; toast(e.message, true); }
+    });
+    acts.append(h('span', {class:'owner-tag'}, 'owner'),
+      h('label', {class:'switch'}, cb, 'Fexr Verified'),
+      h('button', {class:'btn sm danger', type:'button', onclick:async () => {
+        if (!confirm(`Delete the pack “${p.title}” for everyone?`)) return;
+        try {
+          const rows = await api('packs?id=eq.' + encodeURIComponent(p.id), {method:'DELETE', auth:true, prefer:'return=representation'});
+          if (!rows || !rows.length) throw new Error('Not allowed — sign in as the owner again');
+          state.packs = state.packs.filter(x => x.id !== p.id); cache.delete(p.id); renderPacks(); toast('Pack deleted');
+        } catch(e){ toast(e.message, true); }
+      }}, 'Delete'));
+  }
+  refs.set(p.id, {dl});
+  if (state.open.has(p.id)) open();
+  return card;
+}
+
+/* ---------- filters ---------- */
+$('#fAgent').append(...Object.keys(AGENTS).map(a => h('option', {value:a}, a)));
+$('#q').addEventListener('input', e => { state.q = e.target.value; renderPacks(); });
+$('#fAgent').addEventListener('change', e => { state.agent = e.target.value; renderPacks(); });
+$('#fMap').addEventListener('change', e => { state.map = e.target.value; renderPacks(); });
+$('#fSort').addEventListener('change', e => { state.sort = e.target.value; renderPacks(); });
+$('#fVerified').addEventListener('click', e => {
+  state.verified = !state.verified; e.currentTarget.setAttribute('aria-pressed', String(state.verified)); renderPacks();
+});
+
+/* ---------- upload dialog ---------- */
+const PRESELECT_KEY = 'fexr.preselect', AUTHOR_KEY = 'fexr.author', LASTPOST_KEY = 'fexr.lastPost';
+const uTitle = h('input', {type:'text', maxlength:'80', placeholder:'e.g. Haven Brimstone Pack'});
+const uAuthor = h('input', {type:'text', maxlength:'40', placeholder:'Shown on the pack'});
+const uDesc = h('textarea', {rows:'3', maxlength:'500', placeholder:'Optional — what is in this pack?'});
+const uHoney = h('input', {type:'text', class:'hp', tabindex:'-1', autocomplete:'off', 'aria-hidden':'true', name:'website'});
+const uAgent = h('select', {}, h('option', {value:''}, 'All agents'), ...Object.keys(AGENTS).map(a => h('option', {value:a}, a)));
+const uPick = h('div', {class:'pick'});
+const uMsg = h('div', {class:'note'});
+const uPost = h('button', {class:'btn primary', type:'button'}, 'Post pack');
+let uLib = [], uChecked = new Set();
+const dlgUp = h('dialog', {},
+  h('h2', {}, 'Upload a pack'),
+  h('p', {class:'note', style:'margin:0 0 10px'}, 'Pick lineups from your own library (the ones you made in the Editor). Others can unpack your pack and download any lineup on its own.'),
+  h('label', {class:'f'}, h('span', {class:'k'}, 'Pack title'), uTitle),
+  h('label', {class:'f'}, h('span', {class:'k'}, 'Your name'), uAuthor),
+  h('label', {class:'f'}, h('span', {class:'k'}, 'Description'), uDesc),
+  uHoney,
+  h('div', {class:'drow', style:'margin:0 0 6px'}, h('span', {class:'k', style:'font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)'}, 'Lineups to include'),
+    uAgent,
+    h('button', {class:'btn sm', type:'button', onclick:() => { visibleLib().forEach(l => uChecked.add(sig(l))); renderPick(); }}, 'Select all'),
+    h('button', {class:'btn sm', type:'button', onclick:() => { uChecked.clear(); renderPick(); }}, 'None')),
+  uPick, uMsg,
+  h('div', {class:'drow end'}, h('button', {class:'btn', type:'button', onclick:() => dlgUp.close()}, 'Cancel'), uPost));
+document.body.append(dlgUp);
+const visibleLib = () => uLib.filter(l => !uAgent.value || same(l.Agent, uAgent.value));
+function renderPick(){
+  const lib = visibleLib();
+  if (!lib.length){
+    uPick.replaceChildren(h('p', {class:'note', style:'padding:8px'}, uLib.length ? 'No lineups for that agent.' : 'Your library is empty. Make lineups in the Editor (or import some), then come back.'));
+    uMsg.textContent = ''; return;
+  }
+  const groups = new Map();
+  lib.forEach(l => { const k = l.Map || 'No map'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); });
+  const out = [];
+  for (const [map, items] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))){
+    out.push(h('h3', {}, map));
+    items.forEach(l => {
+      const cb = h('input', {type:'checkbox'}); cb.checked = uChecked.has(sig(l));
+      cb.addEventListener('change', () => { cb.checked ? uChecked.add(sig(l)) : uChecked.delete(sig(l)); count(); });
+      out.push(h('label', {class:'prow'}, cb, h('span', {}, l.Location || 'Unnamed spot'),
+        h('span', {class:'note'}, [l.Site && 'Site ' + l.Site, l.Agent].filter(Boolean).join(' · '))));
+    });
+  }
+  uPick.replaceChildren(...out); count();
+}
+function count(){ uMsg.className = 'note'; uMsg.textContent = `${[...uChecked].filter(s => uLib.some(l => sig(l) === s)).length} selected`; }
+async function openUpload(){
+  uMsg.className = 'note'; uMsg.textContent = ''; uHoney.value = '';
+  try { uAuthor.value = localStorage.getItem(AUTHOR_KEY) || ''; } catch(e){}
+  uLib = await getLibrary(); uChecked = new Set(); uAgent.value = '';
+  let pre = []; try { pre = JSON.parse(localStorage.getItem(PRESELECT_KEY)) || []; localStorage.removeItem(PRESELECT_KEY); } catch(e){}
+  pre.forEach(s => { if (uLib.some(l => sig(l) === s)) uChecked.add(s); });
+  const one = uLib.filter(l => uChecked.has(sig(l)));
+  uTitle.value = one.length === 1 ? one[0].Location : '';
+  if (one.length === 1) uAgent.value = '';
+  renderPick(); dlgUp.showModal(); (uTitle.value ? uAuthor.value ? uPost : uAuthor : uTitle).focus();
+}
+uAgent.addEventListener('change', renderPick);
+uPost.addEventListener('click', async () => {
+  const bad = m => { uMsg.className = 'note bad'; uMsg.textContent = m; };
+  const title = uTitle.value.trim(), author = uAuthor.value.trim(), description = uDesc.value.trim();
+  const picked = uLib.filter(l => uChecked.has(sig(l)));
+  if (!title) return bad('Give the pack a title.');
+  if (!author) return bad('Add your name.');
+  if (!picked.length) return bad('Tick at least one lineup.');
+  if (picked.length > 100) return bad('A pack can hold up to 100 lineups.');
+  if (uHoney.value){ dlgUp.close(); return; }            // bots fill the hidden field
+  try { if (Date.now() - Number(localStorage.getItem(LASTPOST_KEY) || 0) < 20000) return bad('Please wait a few seconds before posting again.'); } catch(e){}
+  const lineups = picked.map(cleanOne).filter(Boolean).map(serialize);
+  uPost.disabled = true; uMsg.className = 'note'; uMsg.textContent = 'Posting…';
+  try {
+    await api('packs', {method:'POST', prefer:'return=representation', body:{
+      title:title.slice(0, 80), author:author.slice(0, 40), description:description.slice(0, 500),
+      agents:[...new Set(lineups.map(l => l.Agent))].slice(0, 12), maps:[...new Set(lineups.map(l => l.Map).filter(Boolean))].slice(0, 20), lineups}});
+    try { localStorage.setItem(AUTHOR_KEY, author); localStorage.setItem(LASTPOST_KEY, String(Date.now())); } catch(e){}
+    dlgUp.close(); toast(`Posted “${title}” — it’s live now`);
+    await loadPacks(); renderPacks();
+  } catch(e){ bad('Couldn’t post: ' + e.message); }
+  uPost.disabled = false;
+});
+$('#btnNew').addEventListener('click', () => { if (configured) openUpload(); else toast('Finish the one-time setup first', true); });
+
+/* ---------- owner sign-in ---------- */
+const oEmail = h('input', {type:'email', autocomplete:'username', value:OWNER_EMAIL});
+const oPass = h('input', {type:'password', autocomplete:'current-password'});
+const oMsg = h('div', {class:'note'});
+const oGo = h('button', {class:'btn primary', type:'button'}, 'Sign in');
+const dlgOwner = h('dialog', {style:'width:min(400px,94vw)'},
+  h('h2', {}, 'Owner sign-in'),
+  h('p', {class:'note', style:'margin:0 0 10px'}, 'Only the owner account can mark packs Fexr Verified or delete them. You stay signed in on this browser only.'),
+  h('label', {class:'f'}, h('span', {class:'k'}, 'Email'), oEmail),
+  h('label', {class:'f'}, h('span', {class:'k'}, 'Password'), oPass), oMsg,
+  h('div', {class:'drow end'}, h('button', {class:'btn', type:'button', onclick:() => dlgOwner.close()}, 'Cancel'), oGo));
+document.body.append(dlgOwner);
+oPass.addEventListener('keydown', e => { if (e.key === 'Enter') oGo.click(); });
+oGo.addEventListener('click', async () => {
+  oMsg.className = 'note'; oMsg.textContent = 'Signing in…'; oGo.disabled = true;
+  try {
+    const s = await authCall('password', {email:oEmail.value.trim(), password:oPass.value});
+    if (!same(s.email, OWNER_EMAIL)){ oMsg.className = 'note bad'; oMsg.textContent = 'That account isn’t the owner account.'; }
+    else { sess.set(s); oPass.value = ''; dlgOwner.close(); paintOwner(); renderPacks(); toast('Signed in as owner'); }
+  } catch(e){ oMsg.className = 'note bad'; oMsg.textContent = e.message; }
+  oGo.disabled = false;
+});
+function paintOwner(){
+  const st = $('#ownerState'), link = $('#ownerLink');
+  if (isOwner()){ st.textContent = 'Owner mode (' + sess.get().email + ') · '; link.textContent = 'Sign out'; }
+  else { st.textContent = ''; link.textContent = 'Owner sign-in'; }
+}
+$('#ownerLink').addEventListener('click', () => {
+  if (!configured) return toast('Finish the one-time setup first', true);
+  if (isOwner()){ sess.set(null); paintOwner(); renderPacks(); toast('Signed out'); }
+  else { oMsg.textContent = ''; dlgOwner.showModal(); (oPass).focus(); }
+});
+
+/* ---------- go ---------- */
+(async function init(){
+  paintOwner();
+  if (!configured){
+    $('#setup').hidden = false; $('#sqlText').textContent = SETUP_SQL;
+    $('#btnCopySql').addEventListener('click', async () => toast(await copyText(SETUP_SQL) ? 'SQL copied' : 'Couldn’t copy — select it by hand', false));
+    return;
+  }
+  $('#main').hidden = false;
+  $('#packs').replaceChildren(h('div', {class:'empty'}, 'Loading packs…'));
+  try { await loadPacks(); renderPacks(); }
+  catch(e){ $('#packs').replaceChildren(h('div', {class:'empty bad'}, 'Couldn’t load packs: ' + e.message + '. Check the Supabase URL/key and that the setup SQL has been run.')); }
+  if (location.hash === '#new') openUpload();
+})();
+})();
+</script>
+</body>
+</html>
