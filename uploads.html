@@ -314,7 +314,20 @@ function saveStored(list){
 function clearStored(){ try { localStorage.removeItem(STORE_KEY); } catch(e){} }
 
 const sig = l => JSON.stringify([l.Map, l.Site, l.Location, r4(l.X), r4(l.Y), r4(l.OriginX), r4(l.OriginY), l.Agent]);
-function mergeLists(cur, add){ const seen = new Set(cur.map(sig)); return cur.concat(add.filter(x => !seen.has(sig(x)))); }
+/* "same lineup" = same map + agent, and landing spot, start spot and air time all within a small tolerance (names/sites are ignored) */
+const POS_TOL = 0.015, DUR_TOL = 0.3;     // 1.5% of the map image, 0.3 seconds
+const near = (a, b, t) => a != null && b != null && Math.abs(a - b) <= t;
+function similar(a, b){
+  if (!same(a.Map, b.Map) || !same(a.Agent, b.Agent)) return false;
+  const pos = near(a.X, b.X, POS_TOL) && near(a.Y, b.Y, POS_TOL) && near(a.OriginX, b.OriginX, POS_TOL) && near(a.OriginY, b.OriginY, POS_TOL);
+  const dur = a.Duration == null && b.Duration == null ? true : near(a.Duration, b.Duration, DUR_TOL);
+  return pos && dur || sig(a) === sig(b);
+}
+function mergeLists(cur, add){
+  const out = cur.slice();
+  for (const x of add) if (!out.some(y => similar(x, y))) out.push(x);
+  return out;
+}
 
 function downloadText(text, name){
   const url = URL.createObjectURL(new Blob([text], {type:'application/json'}));
@@ -338,6 +351,35 @@ const AGENTS = {
   Raze:     {ability:'Paint Shells', burn:0},    // bursts on impact, no lingering area
   Killjoy:  {ability:'Nanoswarm',    burn:4.5}
 };
+const AGENT_ICONS = {   // simple original glyphs (flame, wave, spark, burst, swarm), not game artwork
+  Brimstone:'<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.4 1 2 2 2-.6-3 .2-5.8 1-8z"/>',
+  Viper:    '<path d="M3 15c2.5 0 2.5-6 5-6s2.5 6 5 6 2.5-6 5-6"/><circle cx="20" cy="9" r="1.3" fill="currentColor" stroke="none"/>',
+  Phoenix:  '<path d="M12 3l2 6 6 3-6 3-2 6-2-6-6-3 6-3z"/>',
+  Raze:     '<circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+  Killjoy:  '<circle cx="8" cy="9" r="2.2"/><circle cx="16" cy="9" r="2.2"/><circle cx="12" cy="16" r="2.2"/>'
+};
+const ICON_KEY = 'brimstoneLineups.agentIcons.v1';
+let ICON_URLS = {};
+try { ICON_URLS = JSON.parse(localStorage.getItem(ICON_KEY)) || {}; } catch(e){}
+function iconEl(a){
+  const s = h('span', {class:'aico', 'aria-hidden':'true'});
+  if (ICON_URLS[a]){
+    const im = h('img', {src:ICON_URLS[a], alt:'', width:'28', height:'28', loading:'lazy', referrerpolicy:'no-referrer'});
+    im.addEventListener('error', () => { delete ICON_URLS[a]; s.replaceChildren(); s.innerHTML = glyph(a); });
+    s.append(im); s.classList.add('pic');
+  } else s.innerHTML = glyph(a);
+  return s;
+}
+const glyph = a => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (AGENT_ICONS[a] || '') + '</svg>';
+/* agent portraits come from the same public API as the map images; the simple glyphs above are the fallback */
+async function loadAgentIcons(){
+  try {
+    const r = await fetch('https://valorant-api.com/v1/agents?isPlayableCharacter=true'); if (!r.ok) return;
+    const j = await r.json(), m = {};
+    for (const x of (j.data || [])) if (AGENTS[x.displayName] && (x.displayIconSmall || x.displayIcon)) m[x.displayName] = x.displayIconSmall || x.displayIcon;
+    if (Object.keys(m).length){ ICON_URLS = m; try { localStorage.setItem(ICON_KEY, JSON.stringify(m)); } catch(e){} if (typeof paintAgent === 'function') paintAgent(); }
+  } catch(e){}
+}
 
 /* a lineup from someone else's pack: keep only known fields, clamp coordinates, cap text lengths */
 function cleanOne(r){
@@ -607,7 +649,7 @@ uPost.addEventListener('click', async () => {
   if (picked.length > 100) return bad('A pack can hold up to 100 lineups.');
   if (uHoney.value){ dlgUp.close(); return; }            // bots fill the hidden field
   try { if (Date.now() - Number(localStorage.getItem(LASTPOST_KEY) || 0) < 20000) return bad('Please wait a few seconds before posting again.'); } catch(e){}
-  const lineups = picked.map(cleanOne).filter(Boolean).map(serialize);
+  const lineups = mergeLists([], picked.map(cleanOne).filter(Boolean)).map(serialize);   // near-identical lineups are posted once
   uPost.disabled = true; uMsg.className = 'note'; uMsg.textContent = 'Posting…';
   try {
     await api('packs', {method:'POST', auth:true, prefer:'return=representation', body:{
