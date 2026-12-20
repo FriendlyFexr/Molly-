@@ -133,10 +133,12 @@ textarea{resize:vertical;min-height:58px}
     <div class="actions">
       <span id="status"></span>
       <a class="btn" href="index.html" style="text-decoration:none" title="Back to the lineup viewer">← Viewer</a>
+      <a class="btn" href="uploads.html" style="text-decoration:none" title="Browse and download packs from others">☁ Packs</a>
       <div class="menu"><button class="btn" id="btnAgents" type="button" aria-haspopup="true" aria-expanded="false" title="Choose an agent">Agents ▾</button><div class="menu-list" id="agentList" role="menu" hidden></div></div>
       <button class="btn" id="btnImport" type="button" title="Import from a file or pasted JSON">Import…</button>
       <button class="btn" id="btnExport" type="button" title="Download lineups.json">Export</button>
       <button class="btn" id="btnCopy" type="button" title="Copy all lineups as JSON">Copy all</button>
+      <button class="btn primary" id="btnUpload" type="button" title="Share the selected lineup (or pick several) as a pack">⬆ Upload</button>
       <button class="btn danger" id="btnReset" type="button" title="Delete everything saved in this browser">Reset</button>
     </div>
   </div></header>
@@ -478,6 +480,11 @@ async function resetLocal(){
   applyList(pub || [], false);
   toast(pub ? 'Local lineups cleared — showing lineups.json again' : 'All lineups cleared');
 }
+$('#btnUpload').addEventListener('click', () => {
+  try { doSave(); } catch(_){}
+  try { localStorage.setItem('fexr.preselect', JSON.stringify(S.sel ? [sig(S.sel)] : [])); } catch(_){}
+  location.href = 'uploads.html#new';
+});
 $('#btnReset').addEventListener('click', resetLocal);
 setupAgentMenu(() => {
   S.sel = null; setArm(false);
