@@ -104,7 +104,7 @@ code{background:#0b131b;border:1px solid var(--line);border-radius:4px;padding:0
     <ol>
       <li>Create a free project at <a href="https://supabase.com" target="_blank" rel="noopener">supabase.com</a>.</li>
       <li>Open <b>SQL Editor</b>, paste the SQL below, change the owner email in it to yours, and press <b>Run</b>. <button class="btn sm" id="btnCopySql" type="button">Copy SQL</button></li>
-      <li>Go to <b>Authentication → Users → Add user</b>. Use the same owner email plus a password, and tick auto-confirm. Then turn off new sign-ups (Authentication → Sign In / Providers) so nobody else can create accounts.</li>
+      <li>Go to <b>Authentication → Users → Add user → Create new user</b>. Use the same owner email plus a password, and tick auto-confirm. This is your owner account. Leave sign-ups <b>on</b> so other people can create their own accounts. For quick testing you can turn off <b>Confirm email</b> (Authentication → Sign In / Providers → Email).</li>
       <li>Go to <b>Project Settings → API</b>. Copy the <b>Project URL</b> and the <b>anon / publishable key</b> into the top of this file (<code>SUPABASE_URL</code>, <code>SUPABASE_KEY</code>), set <code>OWNER_EMAIL</code> to your email, and upload it to GitHub again.</li>
     </ol>
     <pre id="sqlText"></pre>
@@ -131,22 +131,47 @@ code{background:#0b131b;border:1px solid var(--line);border-radius:4px;padding:0
 'use strict';
 
 /* ============ CONFIG — fill these in after the one-time Supabase setup ============ */
-const SUPABASE_URL = 'https://vctleynbsvsbnlvjikvd.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_0-TeFn6fJQhlX_BElRnO2w_kHoODo-2';
-const OWNER_EMAIL  = 'jonniechuah12@gmail.com';      // same email as in uploads-setup.sql
+const SUPABASE_URL = 'https://YOUR-PROJECT.supabase.co';
+const SUPABASE_KEY = 'YOUR-ANON-OR-PUBLISHABLE-KEY';
+const OWNER_EMAIL  = 'you@example.com';      // same email as in uploads-setup.sql
 /* ================================================================================== */
 const DATA_URL = 'lineups.json';
-const SETUP_SQL = `-- Brimstone lineup packs — one-time Supabase setup.
+const SETUP_SQL = `-- Brimstone lineup packs — one-time Supabase setup (safe to run again).
 -- Supabase dashboard → SQL Editor → New query → paste this whole file → Run.
 --
--- STEP 1: change the email below to the email you will sign in with as the owner.
--- Only that signed-in account can mark packs "Fexr Verified" or delete packs. Everyone else can only read and upload.
+-- STEP 1: change the email below to the email of your owner account.
+-- The owner can mark packs "Fexr Verified" and delete any pack.
+-- Everyone else needs an account to upload; the name on a pack is their account username
+-- and the database enforces that it matches. Users can delete only their own packs.
 
 create or replace function public.is_owner() returns boolean
 language sql stable as $$
   select coalesce(auth.jwt() ->> 'email', '') = 'you@example.com'   -- <== CHANGE THIS EMAIL
 $$;
 
+-- usernames ------------------------------------------------------------
+create table if not exists public.profiles (
+  user_id    uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  username   text not null,
+  created_at timestamptz not null default now()
+);
+-- username rules: 3-20 chars, only letters/numbers/_/-, at most 4 digits
+alter table public.profiles drop constraint if exists profiles_username_check;
+alter table public.profiles drop constraint if exists profiles_username_rules;
+alter table public.profiles add constraint profiles_username_rules check (
+  username ~ '^[A-Za-z0-9_-]{3,20}$' and char_length(regexp_replace(username, '[^0-9]', '', 'g')) <= 4);
+create unique index if not exists profiles_username_lower on public.profiles (lower(username));
+alter table public.profiles enable row level security;
+drop policy if exists "read profiles"    on public.profiles;
+drop policy if exists "create own profile" on public.profiles;
+create policy "read profiles" on public.profiles for select using (true);
+-- one username per account, never editable; only "FriendlyFexr" (also with _ or - in it) is reserved for the owner
+create policy "create own profile" on public.profiles for insert to authenticated
+  with check (user_id = auth.uid() and (lower(username) !~ '^friendly[_-]*fexr$' or public.is_owner()));
+grant select on public.profiles to anon, authenticated;
+grant insert on public.profiles to authenticated;
+
+-- packs ----------------------------------------------------------------
 create table if not exists public.packs (
   id          uuid primary key default gen_random_uuid(),
   created_at  timestamptz not null default now(),
@@ -163,22 +188,29 @@ create table if not exists public.packs (
   verified    boolean not null default false,
   downloads   int not null default 0
 );
-
+alter table public.packs add column if not exists user_id uuid default auth.uid() references auth.users(id) on delete set null;
 alter table public.packs enable row level security;
 
 drop policy if exists "anyone can read packs"    on public.packs;
 drop policy if exists "anyone can upload packs"  on public.packs;
+drop policy if exists "members can upload packs" on public.packs;
 drop policy if exists "owner can edit packs"     on public.packs;
 drop policy if exists "owner can delete packs"   on public.packs;
+drop policy if exists "delete own or owner"      on public.packs;
 
-create policy "anyone can read packs"   on public.packs for select using (true);
--- uploads always start unverified with zero downloads
-create policy "anyone can upload packs" on public.packs for insert with check (verified = false and downloads = 0);
-create policy "owner can edit packs"    on public.packs for update using (public.is_owner()) with check (public.is_owner());
-create policy "owner can delete packs"  on public.packs for delete using (public.is_owner());
+create policy "anyone can read packs" on public.packs for select using (true);
+-- must be signed in, author must equal your username, always starts unverified
+create policy "members can upload packs" on public.packs for insert to authenticated
+  with check (
+    verified = false and downloads = 0 and user_id = auth.uid()
+    and author = (select p.username from public.profiles p where p.user_id = auth.uid())
+  );
+create policy "owner can edit packs"  on public.packs for update to authenticated using (public.is_owner()) with check (public.is_owner());
+create policy "delete own or owner"   on public.packs for delete to authenticated using (public.is_owner() or user_id = auth.uid());
 
-grant select, insert         on public.packs to anon, authenticated;
-grant update, delete         on public.packs to authenticated;
+revoke insert on public.packs from anon;
+grant select on public.packs to anon, authenticated;
+grant insert, update, delete on public.packs to authenticated;
 
 -- download counter: anyone can bump it, nothing else
 create or replace function public.bump_downloads(p uuid) returns void
@@ -297,6 +329,8 @@ async function copyText(text){
     catch(_){ return false; }
   }
 }
+
+/* ===== agents: which ability's lineups are shown (burn = seconds the effect lasts after landing; edit if the game changes) ===== */
 const AGENTS = {
   Brimstone:{ability:'Incendiary',   burn:7},
   Viper:    {ability:'Snake Bite',   burn:8},
@@ -321,7 +355,7 @@ const sess = {
   get(){ try { return JSON.parse(localStorage.getItem(SESS_KEY)); } catch(e){ return null; } },
   set(v){ try { v ? localStorage.setItem(SESS_KEY, JSON.stringify(v)) : localStorage.removeItem(SESS_KEY); } catch(e){} }
 };
-const toSess = j => ({access_token:j.access_token, refresh_token:j.refresh_token,
+const toSess = j => ({uid:(j.user && j.user.id) || '', username:'', access_token:j.access_token, refresh_token:j.refresh_token,
   expires_at:j.expires_at || (Math.floor(Date.now() / 1000) + (j.expires_in || 3600)), email:(j.user && j.user.email) || ''});
 async function authCall(grant, body){
   const r = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=${grant}`, {
@@ -333,7 +367,7 @@ async function authCall(grant, body){
 async function token(){
   let s = sess.get(); if (!s) return null;
   if (s.expires_at - Date.now() / 1000 < 60){
-    try { const n = await authCall('refresh_token', {refresh_token:s.refresh_token}); n.email = n.email || s.email; sess.set(n); s = n; }
+    try { const n = await authCall('refresh_token', {refresh_token:s.refresh_token}); n.email = n.email || s.email; n.uid = n.uid || s.uid; n.username = s.username; sess.set(n); s = n; }
     catch(e){ sess.set(null); return null; }
   }
   return s.access_token;
@@ -352,7 +386,7 @@ async function api(path, {method = 'GET', body, auth = false, prefer} = {}){
 /* ---------- state ---------- */
 const state = {packs:[], q:'', agent:'', map:'', sort:'new', verified:false, open:new Set()};
 const cache = new Map(), refs = new Map(), bumped = new Set();
-const LIST_COLS = 'id,created_at,title,author,description,agents,maps,lineup_count,verified,downloads';
+const LIST_COLS = 'id,user_id,created_at,title,author,description,agents,maps,lineup_count,verified,downloads';
 
 async function loadPacks(){
   state.packs = await api(`packs?select=${LIST_COLS}&order=created_at.desc&limit=500`) || [];
@@ -464,6 +498,7 @@ function packCard(p){
     p.description ? h('p', {class:'pdesc'}, p.description) : null,
     acts, body);
 
+  const me = sess.get();
   if (isOwner()){
     const cb = h('input', {type:'checkbox'}); cb.checked = !!p.verified;
     cb.addEventListener('change', async () => {
@@ -475,16 +510,17 @@ function packCard(p){
         toast(want ? 'Marked Fexr Verified' : 'Verification removed');
       } catch(e){ cb.checked = !want; toast(e.message, true); }
     });
-    acts.append(h('span', {class:'owner-tag'}, 'owner'),
-      h('label', {class:'switch'}, cb, 'Fexr Verified'),
-      h('button', {class:'btn sm danger', type:'button', onclick:async () => {
-        if (!confirm(`Delete the pack “${p.title}” for everyone?`)) return;
-        try {
-          const rows = await api('packs?id=eq.' + encodeURIComponent(p.id), {method:'DELETE', auth:true, prefer:'return=representation'});
-          if (!rows || !rows.length) throw new Error('Not allowed — sign in as the owner again');
-          state.packs = state.packs.filter(x => x.id !== p.id); cache.delete(p.id); renderPacks(); toast('Pack deleted');
-        } catch(e){ toast(e.message, true); }
-      }}, 'Delete'));
+    acts.append(h('span', {class:'owner-tag'}, 'owner'), h('label', {class:'switch'}, cb, 'Fexr Verified'));
+  }
+  if (me && (isOwner() || (p.user_id && p.user_id === me.uid))){
+    acts.append(h('button', {class:'btn sm danger', type:'button', onclick:async () => {
+      if (!confirm(`Delete the pack “${p.title}” for everyone?`)) return;
+      try {
+        const rows = await api('packs?id=eq.' + encodeURIComponent(p.id), {method:'DELETE', auth:true, prefer:'return=representation'});
+        if (!rows || !rows.length) throw new Error('Not allowed — sign in again');
+        state.packs = state.packs.filter(x => x.id !== p.id); cache.delete(p.id); renderPacks(); toast('Pack deleted');
+      } catch(e){ toast(e.message, true); }
+    }}, 'Delete'));
   }
   refs.set(p.id, {dl});
   if (state.open.has(p.id)) open();
@@ -502,9 +538,9 @@ $('#fVerified').addEventListener('click', e => {
 });
 
 /* ---------- upload dialog ---------- */
-const PRESELECT_KEY = 'fexr.preselect', AUTHOR_KEY = 'fexr.author', LASTPOST_KEY = 'fexr.lastPost';
+const PRESELECT_KEY = 'fexr.preselect', LASTPOST_KEY = 'fexr.lastPost';
 const uTitle = h('input', {type:'text', maxlength:'80', placeholder:'e.g. Haven Brimstone Pack'});
-const uAuthor = h('input', {type:'text', maxlength:'40', placeholder:'Shown on the pack'});
+const uAs = h('div', {class:'note', style:'margin:0 0 10px'});
 const uDesc = h('textarea', {rows:'3', maxlength:'500', placeholder:'Optional — what is in this pack?'});
 const uHoney = h('input', {type:'text', class:'hp', tabindex:'-1', autocomplete:'off', 'aria-hidden':'true', name:'website'});
 const uAgent = h('select', {}, h('option', {value:''}, 'All agents'), ...Object.keys(AGENTS).map(a => h('option', {value:a}, a)));
@@ -516,7 +552,7 @@ const dlgUp = h('dialog', {},
   h('h2', {}, 'Upload a pack'),
   h('p', {class:'note', style:'margin:0 0 10px'}, 'Pick lineups from your own library (the ones you made in the Editor). Others can unpack your pack and download any lineup on its own.'),
   h('label', {class:'f'}, h('span', {class:'k'}, 'Pack title'), uTitle),
-  h('label', {class:'f'}, h('span', {class:'k'}, 'Your name'), uAuthor),
+  uAs,
   h('label', {class:'f'}, h('span', {class:'k'}, 'Description'), uDesc),
   uHoney,
   h('div', {class:'drow', style:'margin:0 0 6px'}, h('span', {class:'k', style:'font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)'}, 'Lineups to include'),
@@ -549,23 +585,24 @@ function renderPick(){
 }
 function count(){ uMsg.className = 'note'; uMsg.textContent = `${[...uChecked].filter(s => uLib.some(l => sig(l) === s)).length} selected`; }
 async function openUpload(){
+  const name = await requireAccount('Sign in or create an account to upload packs'); if (!name) return;
+  uAs.replaceChildren('Posting as ', h('b', {}, name), ' — your account name can’t be changed by the page.');
   uMsg.className = 'note'; uMsg.textContent = ''; uHoney.value = '';
-  try { uAuthor.value = localStorage.getItem(AUTHOR_KEY) || ''; } catch(e){}
   uLib = await getLibrary(); uChecked = new Set(); uAgent.value = '';
   let pre = []; try { pre = JSON.parse(localStorage.getItem(PRESELECT_KEY)) || []; localStorage.removeItem(PRESELECT_KEY); } catch(e){}
   pre.forEach(s => { if (uLib.some(l => sig(l) === s)) uChecked.add(s); });
   const one = uLib.filter(l => uChecked.has(sig(l)));
   uTitle.value = one.length === 1 ? one[0].Location : '';
   if (one.length === 1) uAgent.value = '';
-  renderPick(); dlgUp.showModal(); (uTitle.value ? uAuthor.value ? uPost : uAuthor : uTitle).focus();
+  renderPick(); dlgUp.showModal(); (uTitle.value ? uPost : uTitle).focus();
 }
 uAgent.addEventListener('change', renderPick);
 uPost.addEventListener('click', async () => {
   const bad = m => { uMsg.className = 'note bad'; uMsg.textContent = m; };
-  const title = uTitle.value.trim(), author = uAuthor.value.trim(), description = uDesc.value.trim();
+  const title = uTitle.value.trim(), author = (sess.get() || {}).username || '', description = uDesc.value.trim();
   const picked = uLib.filter(l => uChecked.has(sig(l)));
   if (!title) return bad('Give the pack a title.');
-  if (!author) return bad('Add your name.');
+  if (!author) return bad('Sign in first.');
   if (!picked.length) return bad('Tick at least one lineup.');
   if (picked.length > 100) return bad('A pack can hold up to 100 lineups.');
   if (uHoney.value){ dlgUp.close(); return; }            // bots fill the hidden field
@@ -573,10 +610,10 @@ uPost.addEventListener('click', async () => {
   const lineups = picked.map(cleanOne).filter(Boolean).map(serialize);
   uPost.disabled = true; uMsg.className = 'note'; uMsg.textContent = 'Posting…';
   try {
-    await api('packs', {method:'POST', prefer:'return=representation', body:{
+    await api('packs', {method:'POST', auth:true, prefer:'return=representation', body:{
       title:title.slice(0, 80), author:author.slice(0, 40), description:description.slice(0, 500),
       agents:[...new Set(lineups.map(l => l.Agent))].slice(0, 12), maps:[...new Set(lineups.map(l => l.Map).filter(Boolean))].slice(0, 20), lineups}});
-    try { localStorage.setItem(AUTHOR_KEY, author); localStorage.setItem(LASTPOST_KEY, String(Date.now())); } catch(e){}
+    try { localStorage.setItem(LASTPOST_KEY, String(Date.now())); } catch(e){}
     dlgUp.close(); toast(`Posted “${title}” — it’s live now`);
     await loadPacks(); renderPacks();
   } catch(e){ bad('Couldn’t post: ' + e.message); }
@@ -584,42 +621,129 @@ uPost.addEventListener('click', async () => {
 });
 $('#btnNew').addEventListener('click', () => { if (configured) openUpload(); else toast('Finish the one-time setup first', true); });
 
-/* ---------- owner sign-in ---------- */
-const oEmail = h('input', {type:'email', autocomplete:'username', value:OWNER_EMAIL});
-const oPass = h('input', {type:'password', autocomplete:'current-password'});
-const oMsg = h('div', {class:'note'});
-const oGo = h('button', {class:'btn primary', type:'button'}, 'Sign in');
-const dlgOwner = h('dialog', {style:'width:min(400px,94vw)'},
-  h('h2', {}, 'Owner sign-in'),
-  h('p', {class:'note', style:'margin:0 0 10px'}, 'Only the owner account can mark packs Fexr Verified or delete them. You stay signed in on this browser only.'),
-  h('label', {class:'f'}, h('span', {class:'k'}, 'Email'), oEmail),
-  h('label', {class:'f'}, h('span', {class:'k'}, 'Password'), oPass), oMsg,
-  h('div', {class:'drow end'}, h('button', {class:'btn', type:'button', onclick:() => dlgOwner.close()}, 'Cancel'), oGo));
-document.body.append(dlgOwner);
-oPass.addEventListener('keydown', e => { if (e.key === 'Enter') oGo.click(); });
-oGo.addEventListener('click', async () => {
-  oMsg.className = 'note'; oMsg.textContent = 'Signing in…'; oGo.disabled = true;
-  try {
-    const s = await authCall('password', {email:oEmail.value.trim(), password:oPass.value});
-    if (!same(s.email, OWNER_EMAIL)){ oMsg.className = 'note bad'; oMsg.textContent = 'That account isn’t the owner account.'; }
-    else { sess.set(s); oPass.value = ''; dlgOwner.close(); paintOwner(); renderPacks(); toast('Signed in as owner'); }
-  } catch(e){ oMsg.className = 'note bad'; oMsg.textContent = e.message; }
-  oGo.disabled = false;
-});
-function paintOwner(){
-  const st = $('#ownerState'), link = $('#ownerLink');
-  if (isOwner()){ st.textContent = 'Owner mode (' + sess.get().email + ') · '; link.textContent = 'Sign out'; }
-  else { st.textContent = ''; link.textContent = 'Owner sign-in'; }
+/* ---------- accounts (sign in / create account / username) ---------- */
+const PENDING_KEY = 'fexr.pendingName';
+const nameErr = n => !/^[A-Za-z0-9_-]{3,20}$/.test(n) ? 'Username: 3–20 characters, only letters, numbers, “_” and “-”.'
+  : (n.match(/\d/g) || []).length > 4 ? 'Username can’t have more than 4 numbers.' : '';
+const passErr = p => p.length < 8 || p.length > 20 ? 'Password must be 8–20 characters.'
+  : !/[^A-Za-z0-9\s]/.test(p) ? 'Password needs at least 1 special character.'
+  : !/[A-Z]/.test(p) ? 'Password needs at least 1 capital letter.'
+  : !/[a-z]/.test(p) ? 'Password needs at least 1 non-capital letter.' : '';
+const RESERVED = /^friendly[_-]*fexr$/i;
+const aEmail = h('input', {type:'email', autocomplete:'username', placeholder:'you@example.com'});
+const aPass = h('input', {type:'password', autocomplete:'current-password', placeholder:'8–20 chars, 1 capital, 1 lowercase, 1 special'});
+const aUser = h('input', {type:'text', maxlength:'20', autocomplete:'nickname', placeholder:'3–20 chars: letters, numbers, _ -  (max 4 numbers)'});
+const aUserRow = h('label', {class:'f', hidden:true}, h('span', {class:'k'}, 'Username (shown on your packs)'), aUser);
+const aMsg = h('div', {class:'note'});
+const aGo = h('button', {class:'btn primary', type:'button'}, 'Sign in');
+const aMode = h('button', {class:'btn sm', type:'button'}, 'Create account instead');
+const aTitle = h('h2', {}, 'Sign in');
+const aWhy = h('p', {class:'note', style:'margin:0 0 10px'});
+let aCreate = false, aDone = null;
+const dlgAuth = h('dialog', {style:'width:min(420px,94vw)'}, aTitle, aWhy,
+  h('label', {class:'f'}, h('span', {class:'k'}, 'Email'), aEmail), aUserRow,
+  h('label', {class:'f'}, h('span', {class:'k'}, 'Password'), aPass), aMsg,
+  h('div', {class:'drow'}, aMode, h('span', {style:'flex:1'}), h('button', {class:'btn', type:'button', onclick:() => dlgAuth.close()}, 'Cancel'), aGo));
+document.body.append(dlgAuth);
+dlgAuth.addEventListener('close', () => { if (aDone){ const d = aDone; aDone = null; d(null); } });
+function setMode(create){
+  aCreate = create; aTitle.textContent = create ? 'Create account' : 'Sign in';
+  aGo.textContent = create ? 'Create account' : 'Sign in'; aMode.textContent = create ? 'I already have an account' : 'Create account instead';
+  aUserRow.hidden = !create; aPass.setAttribute('autocomplete', create ? 'new-password' : 'current-password'); aMsg.textContent = ''; aMsg.className = 'note';
 }
-$('#ownerLink').addEventListener('click', () => {
+function openAuth(why, create){
+  return new Promise(res => {
+    aDone = res; aWhy.textContent = why || ''; setMode(!!create); aPass.value = '';
+    if (!dlgAuth.open) dlgAuth.showModal(); (create ? aUser : aEmail).focus();
+  });
+}
+aMode.addEventListener('click', () => setMode(!aCreate));
+aPass.addEventListener('keydown', e => { if (e.key === 'Enter') aGo.click(); });
+const bad2 = m => { aMsg.className = 'note bad'; aMsg.textContent = m; };
+aGo.addEventListener('click', async () => {
+  const email = aEmail.value.trim(), password = aPass.value, username = aUser.value.trim();
+  if (!email || !password) return bad2('Enter your email and password.');
+  if (aCreate){
+    const e1 = nameErr(username) || (RESERVED.test(username) ? 'That username is reserved.' : '') || passErr(password);
+    if (e1) return bad2(e1);
+  }
+  aGo.disabled = true; aMsg.className = 'note'; aMsg.textContent = aCreate ? 'Creating account…' : 'Signing in…';
+  try {
+    let s;
+    if (aCreate){
+      try { localStorage.setItem(PENDING_KEY, username); } catch(e){}
+      const r = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {method:'POST', headers:{apikey:SUPABASE_KEY, 'Content-Type':'application/json'}, body:JSON.stringify({email, password})});
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.msg || j.error_description || j.message || 'Couldn’t create the account');
+      if (!j.access_token){          // email confirmation is switched on in Supabase
+        aMsg.className = 'note ok'; aMsg.textContent = 'Account created — check your email, confirm it, then come back and sign in.'; setMode(false); aGo.disabled = false; return;
+      }
+      s = toSess(j);
+    } else s = await authCall('password', {email, password});
+    sess.set(s);
+    const name = await ensureProfile();
+    if (!name){ aGo.disabled = false; return; }     // username dialog was cancelled; stay signed in, ask next time
+    const d = aDone; aDone = null; dlgAuth.close(); paintAccount(); renderPacks();
+    toast('Signed in as ' + name); if (d) d(name);
+  } catch(e){ bad2(e.message); }
+  aGo.disabled = false;
+});
+
+/* username dialog (only shown if an account has no username yet) */
+const nIn = h('input', {type:'text', maxlength:'20', placeholder:'3–20 chars: letters, numbers, _ -  (max 4 numbers)'});
+const nMsg = h('div', {class:'note'}); const nGo = h('button', {class:'btn primary', type:'button'}, 'Save username');
+let nDone = null;
+const dlgName = h('dialog', {style:'width:min(400px,94vw)'}, h('h2', {}, 'Choose a username'),
+  h('p', {class:'note', style:'margin:0 0 10px'}, 'This is the name shown on your packs. It must be unique and can’t be changed later.'),
+  h('label', {class:'f'}, h('span', {class:'k'}, 'Username'), nIn), nMsg,
+  h('div', {class:'drow end'}, h('button', {class:'btn', type:'button', onclick:() => dlgName.close()}, 'Cancel'), nGo));
+document.body.append(dlgName);
+dlgName.addEventListener('close', () => { if (nDone){ const d = nDone; nDone = null; d(null); } });
+nIn.addEventListener('keydown', e => { if (e.key === 'Enter') nGo.click(); });
+async function saveName(name){
+  const ne = nameErr(name) || (RESERVED.test(name) && !isOwner() ? 'That username is reserved.' : ''); if (ne) throw new Error(ne);
+  try { await api('profiles', {method:'POST', auth:true, body:{username:name}}); }
+  catch(e){
+    if (/duplicate|unique|already/i.test(e.message)) throw new Error('That username is taken.');
+    if (/check constraint|row-level|policy|violates/i.test(e.message)) throw new Error('That username isn’t allowed.');
+    throw e;
+  }
+  const s = sess.get(); s.username = name; sess.set(s); return name;
+}
+nGo.addEventListener('click', async () => {
+  nGo.disabled = true; nMsg.className = 'note'; nMsg.textContent = 'Saving…';
+  try { const name = await saveName(nIn.value.trim()); const d = nDone; nDone = null; dlgName.close(); if (d) d(name); }
+  catch(e){ nMsg.className = 'note bad'; nMsg.textContent = e.message; }
+  nGo.disabled = false;
+});
+async function ensureProfile(){
+  const s = sess.get(); if (!s) return null; if (s.username) return s.username;
+  const rows = await api('profiles?user_id=eq.' + encodeURIComponent(s.uid) + '&select=username', {auth:true});
+  if (rows && rows[0]){ s.username = rows[0].username; sess.set(s); return s.username; }
+  let pending = ''; try { pending = localStorage.getItem(PENDING_KEY) || ''; } catch(e){}
+  if (pending){
+    try { const n = await saveName(pending); localStorage.removeItem(PENDING_KEY); return n; } catch(e){ nIn.value = pending; nMsg.className = 'note bad'; nMsg.textContent = e.message; }
+  } else { nMsg.textContent = ''; nIn.value = ''; }
+  return new Promise(res => { nDone = res; dlgName.showModal(); nIn.focus(); });
+}
+async function requireAccount(why){
+  if (!sess.get()){ const n = await openAuth(why, false); return n; }
+  try { const n = await ensureProfile(); if (n) paintAccount(); return n; } catch(e){ toast(e.message, true); return null; }
+}
+function paintAccount(){
+  const st = $('#ownerState'), link = $('#ownerLink'), s = sess.get();
+  if (s){ st.textContent = (s.username || s.email) + (isOwner() ? ' (owner)' : '') + ' · '; link.textContent = 'Sign out'; }
+  else { st.textContent = ''; link.textContent = 'Sign in / Create account'; }
+}
+$('#ownerLink').addEventListener('click', async () => {
   if (!configured) return toast('Finish the one-time setup first', true);
-  if (isOwner()){ sess.set(null); paintOwner(); renderPacks(); toast('Signed out'); }
-  else { oMsg.textContent = ''; dlgOwner.showModal(); (oPass).focus(); }
+  if (sess.get()){ sess.set(null); paintAccount(); renderPacks(); toast('Signed out'); }
+  else { const n = await openAuth('', false); if (n) renderPacks(); }
 });
 
 /* ---------- go ---------- */
 (async function init(){
-  paintOwner();
+  paintAccount();
   if (!configured){
     $('#setup').hidden = false; $('#sqlText').textContent = SETUP_SQL;
     $('#btnCopySql').addEventListener('click', async () => toast(await copyText(SETUP_SQL) ? 'SQL copied' : 'Couldn’t copy — select it by hand', false));
