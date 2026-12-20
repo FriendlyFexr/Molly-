@@ -293,7 +293,20 @@ function saveStored(list){
 function clearStored(){ try { localStorage.removeItem(STORE_KEY); } catch(e){} }
 
 const sig = l => JSON.stringify([l.Map, l.Site, l.Location, r4(l.X), r4(l.Y), r4(l.OriginX), r4(l.OriginY), l.Agent]);
-function mergeLists(cur, add){ const seen = new Set(cur.map(sig)); return cur.concat(add.filter(x => !seen.has(sig(x)))); }
+/* "same lineup" = same map + agent, and landing spot, start spot and air time all within a small tolerance (names/sites are ignored) */
+const POS_TOL = 0.015, DUR_TOL = 0.3;     // 1.5% of the map image, 0.3 seconds
+const near = (a, b, t) => a != null && b != null && Math.abs(a - b) <= t;
+function similar(a, b){
+  if (!same(a.Map, b.Map) || !same(a.Agent, b.Agent)) return false;
+  const pos = near(a.X, b.X, POS_TOL) && near(a.Y, b.Y, POS_TOL) && near(a.OriginX, b.OriginX, POS_TOL) && near(a.OriginY, b.OriginY, POS_TOL);
+  const dur = a.Duration == null && b.Duration == null ? true : near(a.Duration, b.Duration, DUR_TOL);
+  return pos && dur || sig(a) === sig(b);
+}
+function mergeLists(cur, add){
+  const out = cur.slice();
+  for (const x of add) if (!out.some(y => similar(x, y))) out.push(x);
+  return out;
+}
 
 function downloadText(text, name){
   const url = URL.createObjectURL(new Blob([text], {type:'application/json'}));
@@ -427,7 +440,7 @@ function setupDataTools({getList, setList, notify}){
       const next = mode === 'replace' ? incoming : mergeLists(cur, incoming);
       setList(next); dlg.close();
       notify(mode === 'replace' ? `Imported ${incoming.length} lineup${incoming.length === 1 ? '' : 's'}`
-                                : `Added ${next.length - cur.length} new lineup${next.length - cur.length === 1 ? '' : 's'} (${incoming.length - (next.length - cur.length)} duplicates skipped)`);
+                                : `Added ${next.length - cur.length} new lineup${next.length - cur.length === 1 ? '' : 's'} (${incoming.length - (next.length - cur.length)} duplicate or near-identical skipped)`);
     } catch(e){ say('Couldn’t read that: ' + e.message, 'bad'); }
   }
   const dlg = h('dialog', {class:'dlg'},
