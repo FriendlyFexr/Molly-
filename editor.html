@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-suffix="Lineup Editor">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Brimstone Lineups Editor</title>
+<title>Brimstone Lineup Editor</title>
 <style>
 :root{
   --bg:#0f1923; --panel:#162330; --panel2:#1d2f3f; --line:#2c4458;
@@ -20,7 +20,8 @@ body{
 h1,h2,h3{margin:0;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 .wrap{max-width:1400px;margin:0 auto;padding:18px 20px 40px}
 
-.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.top{position:sticky;top:0;z-index:40;background:rgba(15,25,35,.93);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.topin{max-width:1400px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:12px}
 .brand .mark{width:12px;height:12px;background:var(--accent);transform:rotate(45deg)}
 .brand h1{font-size:22px}
@@ -127,18 +128,19 @@ textarea{resize:vertical;min-height:58px}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header class="top">
-    <div class="brand"><span class="mark"></span><h1>Brimstone <em>Lineup</em> Editor</h1></div>
+  <header class="top"><div class="topin">
+    <div class="brand"><span class="mark"></span><h1><span id="agentTitle">Brimstone</span> <em>Lineup</em> Editor</h1></div>
     <div class="actions">
       <span id="status"></span>
       <a class="btn" href="index.html" style="text-decoration:none" title="Back to the lineup viewer">← Viewer</a>
+      <div class="menu"><button class="btn" id="btnAgents" type="button" aria-haspopup="true" aria-expanded="false" title="Choose an agent">Agents ▾</button><div class="menu-list" id="agentList" role="menu" hidden></div></div>
       <button class="btn" id="btnImport" type="button" title="Import from a file or pasted JSON">Import…</button>
       <button class="btn" id="btnExport" type="button" title="Download lineups.json">Export</button>
       <button class="btn" id="btnCopy" type="button" title="Copy all lineups as JSON">Copy all</button>
       <button class="btn danger" id="btnReset" type="button" title="Delete everything saved in this browser">Reset</button>
     </div>
-  </header>
+  </div></header>
+<div class="wrap">
 
   <nav id="maps" class="maps" aria-label="Pick a map"></nav>
 
@@ -169,7 +171,6 @@ textarea{resize:vertical;min-height:58px}
 
 <div id="toast" role="status"></div>
 <datalist id="dlSites"><option value="A"><option value="B"><option value="C"><option value="Mid"></datalist>
-<datalist id="dlAgents"><option value="Brimstone"><option value="Viper"><option value="Phoenix"><option value="Sova"><option value="Killjoy"><option value="Raze"><option value="Gekko"><option value="KAY/O"></datalist>
 
 <script>
 (() => {
@@ -179,7 +180,7 @@ const DATA_URL = 'lineups.json';
 /* ---- timing rules (edit here if the game changes) ---- */
 const SPIKE  = 45;   // seconds from plant to detonation
 const DEFUSE = 7;    // seconds for a full defuse
-const BURN   = 7;    // how long the molly burns after it lands (Duration in lineups.json = air time only)
+let BURN = 7;    // how long the molly burns after it lands (Duration in lineups.json = air time only)
 // Earliest moment to fire so the molly is extinguished exactly when a full defuse can no longer finish:
 //   wait = SPIKE - DEFUSE - (air time + BURN)
 const waitFor = (l, defuse = DEFUSE) => l.Duration == null ? null : Math.max(0, SPIKE - defuse - (l.Duration + BURN));
@@ -306,6 +307,45 @@ async function copyText(text){
   }
 }
 
+/* ===== agents: which ability's lineups are shown (burn = seconds the effect lasts after landing; edit if the game changes) ===== */
+const AGENTS = {
+  Brimstone:{ability:'Incendiary',   burn:7},
+  Viper:    {ability:'Snake Bite',   burn:8},
+  Phoenix:  {ability:'Hot Hands',    burn:4},
+  Raze:     {ability:'Paint Shells', burn:0},    // bursts on impact, no lingering area
+  Killjoy:  {ability:'Nanoswarm',    burn:4.5}
+};
+const AGENT_KEY = 'brimstoneLineups.agent';
+function getAgent(){ try { const a = localStorage.getItem(AGENT_KEY); if (a && AGENTS[a]) return a; } catch(e){} return 'Brimstone'; }
+let AGENT = getAgent();
+BURN = AGENTS[AGENT].burn;
+const abilityName = () => AGENTS[AGENT].ability;
+function paintAgent(){
+  const t = document.getElementById('agentTitle'); if (t) t.textContent = AGENT;
+  document.title = AGENT + ' ' + (document.documentElement.dataset.suffix || 'Lineups');
+}
+function chooseAgent(a){
+  AGENT = a; BURN = AGENTS[a].burn;
+  try { localStorage.setItem(AGENT_KEY, a); } catch(e){}
+  paintAgent();
+}
+function setupAgentMenu(onChange){
+  const btn = document.getElementById('btnAgents'), list = document.getElementById('agentList');
+  if (!btn || !list) return;
+  const close = () => { list.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+  const open = () => {
+    list.replaceChildren(...Object.keys(AGENTS).map(a => h('button', {
+      type:'button', role:'menuitemradio', 'aria-checked':a === AGENT ? 'true' : 'false',
+      onclick:() => { close(); if (a !== AGENT){ chooseAgent(a); onChange(a); } }
+    }, h('span', {class:'ck'}, a === AGENT ? '✓' : ''), a, h('small', {}, AGENTS[a].ability))));
+    list.hidden = false; btn.setAttribute('aria-expanded', 'true');
+  };
+  btn.addEventListener('click', e => { e.stopPropagation(); list.hidden ? open() : close(); });
+  document.addEventListener('click', e => { if (!list.contains(e.target)) close(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  paintAgent();
+}
+
 /* Import / Export / Copy buttons (#btnImport, #btnExport, #btnCopy) + the import dialog */
 const DIALOG_CSS = `
 .dlg{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(580px,92vw)}
@@ -317,6 +357,13 @@ const DIALOG_CSS = `
 .drow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .drow.end{justify-content:flex-end}
 .dmsg{font-size:13px}.dmsg.bad{color:#ff8a94}.dmsg.ok{color:var(--ok,#5fe3a1)}
+.menu{position:relative}
+.menu-list{position:absolute;right:0;top:calc(100% + 6px);min-width:220px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px;z-index:60;box-shadow:0 12px 30px rgba(0,0,0,.55)}
+.menu-list[hidden]{display:none}
+.menu-list button{display:flex;width:100%;gap:8px;align-items:center;background:transparent;border:0;color:var(--text);padding:8px 10px;border-radius:5px;font:inherit;cursor:pointer;text-align:left}
+.menu-list button:hover,.menu-list button:focus-visible{background:var(--panel2);outline:none}
+.menu-list .ck{width:14px;color:var(--accent);font-weight:700}
+.menu-list small{margin-left:auto;color:var(--muted);font-size:12px}
 .btn.sm{padding:4px 10px;font-size:13px}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
 `;
@@ -372,7 +419,7 @@ const markerEls = new Map();
 let armBtn = null;
 
 const curMapName = () => S.mapName;
-const onMap = () => S.data.filter(l => same(l.Map, S.mapName));
+const onMap = () => S.data.filter(l => same(l.Map, S.mapName) && same(l.Agent, AGENT));
 function allMaps(){
   const seen = new Map();
   S.apiMaps.forEach(m => seen.set(m.name.toLowerCase(), {...m}));
@@ -413,7 +460,7 @@ function touch(rebuildMarkers){
 /* ---------- loading ---------- */
 function applyList(list, saveNow){
   S.data = list; S.sel = null; S.arm = false;
-  const first = list.find(l => l.Map);
+  const first = list.find(l => l.Map && same(l.Agent, AGENT)) || list.find(l => l.Map);
   const maps = allMaps();
   S.mapName = (first && maps.find(m => same(m.name, first.Map))?.name) || (maps[0] && maps[0].name) || null;
   renderAll();
@@ -432,6 +479,11 @@ async function resetLocal(){
   toast(pub ? 'Local lineups cleared — showing lineups.json again' : 'All lineups cleared');
 }
 $('#btnReset').addEventListener('click', resetLocal);
+setupAgentMenu(() => {
+  S.sel = null; setArm(false);
+  if (!onMap().length){ const m = allMaps().find(x => S.data.some(l => same(l.Map, x.name) && same(l.Agent, AGENT))); if (m) S.mapName = m.name; }
+  renderAll();
+});
 setupDataTools({
   getList: () => S.data,
   setList: list => { applyList(list, true); },
@@ -457,7 +509,7 @@ function pickMap(name){
 }
 function addLineup(x, y){
   const l = {Map:S.mapName, Site:S.lastSite, Location:'New spot', Duration:null, Note:'',
-             Agent:'Brimstone', Video:'', X:x, Y:y, OriginX:null, OriginY:null};
+             Agent:AGENT, Video:'', X:x, Y:y, OriginX:null, OriginY:null};
   S.data.push(l); S.sel = l; persist(); renderAll();
   setArm(true);
   toast('Now click the map where you stand to set the START position');
@@ -478,7 +530,7 @@ document.querySelectorAll('#tool button').forEach(b => b.addEventListener('click
 
 function renderMaps(){
   $('#maps').replaceChildren(...allMaps().map(m => {
-    const n = S.data.filter(l => same(l.Map, m.name)).length;
+    const n = S.data.filter(l => same(l.Map, m.name) && same(l.Agent, AGENT)).length;
     return h('button', {class:'chip' + (same(m.name, S.mapName) ? ' on' : ''), type:'button', onclick:() => pickMap(m.name)},
       m.name, n ? h('span', {class:'n'}, String(n)) : null);
   }));
@@ -593,7 +645,7 @@ function renderForm(){
   const l = S.sel;
   if (!l){
     box.replaceChildren(h('h2', {}, 'Edit lineup'), h('div', {class:'help'},
-      h('p', {}, 'Pick a map above, then ', h('b', {}, 'click on the map'), ' where the molly lands to add a spot.'),
+      h('p', {}, 'Pick a map above, then ', h('b', {}, 'click on the map'), ' where it lands to add a spot.'),
       h('p', {}, 'After the landing spot, click again where you ', h('b', {}, 'stand'), ' to set the START position. Then fill in the name, site, video link and air time here (the wait is worked out for you).'),
       h('p', {}, 'Drag any circle to nudge it. ', h('kbd', {}, 'Esc'), ' deselects. Everything ', h('b', {}, 'saves automatically'), ' in this browser — use Export or Copy all for backups.')));
     return;
@@ -618,6 +670,8 @@ function renderForm(){
       w == null ? null : h('small', {style:'color:#ffb347'}, '🔊 ' + cueText(w)));
   };
   const durInput = number('Duration'); durInput.addEventListener('input', updateCalc);
+  const agentSel = h('select', {}, ...Object.keys(AGENTS).map(a => h('option', {value:a, selected:same(a, l.Agent)}, a)));
+  agentSel.addEventListener('change', () => { l.Agent = agentSel.value; chooseAgent(l.Agent); persist(); renderAll(); });
   const mapSel = h('select', {}, ...allMaps().map(m => h('option', {value:m.name, selected:same(m.name, l.Map)}, m.name)));
   mapSel.addEventListener('change', () => { l.Map = mapSel.value; S.mapName = mapSel.value; persist(); renderAll(); });
 
@@ -641,14 +695,14 @@ function renderForm(){
       field('Site', text('Site', {list:'dlSites', placeholder:'A / B / C / Mid'}, v => { if (v) S.lastSite = v; })),
       field('Map', mapSel)),
     h('div', {class:'row'},
-      field('Duration — air time (s)', durInput, h('small', {}, 'fire → lands (burn adds ' + BURN + 's)')),
+      field('Duration — air time (s)', durInput, h('small', {}, BURN ? 'fire → lands (burn adds ' + fmt(BURN) + 's)' : 'fire → lands')),
       h('div', {class:'f'}, h('span', {class:'k'}, 'Wait before firing'), calcBox)),
     field('Starting position note (optional)', origin),
     h('div', {class:'btns'}, armBtn,
       h('button', {class:'btn sm', type:'button', onclick:() => { l.OriginX = l.OriginY = null; setArm(false); touch(false); renderOverlay(); updateCoords(); }}, 'Clear start')),
     h('div', {class:'coords', id:'coords'}),
     field('YouTube video (unlisted)', text('Video', {placeholder:'https://youtu.be/…'}, showVideo), vstat),
-    field('Agent', text('Agent', {list:'dlAgents'}), h('small', {}, 'for future use')),
+    field('Agent', agentSel),
     h('div', {class:'btns'},
       h('button', {class:'btn sm', type:'button', onclick:() => {
         const c = {...l, Location:(l.Location || 'Spot') + ' (copy)'};
@@ -679,7 +733,7 @@ function renderList(){
     arr.forEach(l => out.push(h('button', {
       type:'button', class:'item' + (l === S.sel ? ' sel' : ''), style:`--c:${siteColor(l.Site)}`, onclick:() => select(l)
     }, h('span', {class:'dot'}), l.Location || '(unnamed)',
-       h('span', {class:'meta'}, [hasPos(l) ? '' : 'not placed', l.Agent && l.Agent.toLowerCase() !== 'brimstone' ? l.Agent : '', l.Video ? '▶' : ''].filter(Boolean).join(' · ')))));
+       h('span', {class:'meta'}, [hasPos(l) ? '' : 'not placed', l.Video ? '▶' : ''].filter(Boolean).join(' · ')))));
   }
   box.replaceChildren(...out);
 }
