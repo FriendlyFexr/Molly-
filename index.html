@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-suffix="Lineups">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Brimstone Molly Lineups</title>
+<title>Brimstone Lineups</title>
 <style>
 :root{
   --bg:#0f1923; --panel:#162330; --panel2:#1d2f3f; --line:#2c4458;
@@ -20,7 +20,8 @@ body{
 h1,h2,h3{margin:0;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 .wrap{max-width:1280px;margin:0 auto;padding:18px 20px 40px}
 
-.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.top{position:sticky;top:0;z-index:40;background:rgba(15,25,35,.93);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.topin{max-width:1280px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:12px}
 .brand .mark{width:12px;height:12px;background:var(--accent);transform:rotate(45deg)}
 .brand h1{font-size:22px}
@@ -53,7 +54,7 @@ h1,h2,h3{margin:0;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 .seg button.on{color:#fff;border-color:var(--accent);background:#2b2430}
 
 .stage{
-  position:relative;width:100%;max-width:calc(80vh * var(--ratio,1));aspect-ratio:var(--ratio,1);
+  position:relative;width:100%;max-width:calc(78vh * var(--ratio,1));aspect-ratio:var(--ratio,1);
   margin:10px auto 4px;border-radius:8px;
   background:
     linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px) 0 0/10% 10%,
@@ -141,17 +142,18 @@ h1,h2,h3{margin:0;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header class="top">
-    <div class="brand"><span class="mark"></span><h1>Brimstone <em>Molly</em> Lineups</h1></div>
+  <header class="top"><div class="topin">
+    <div class="brand"><span class="mark"></span><h1><span id="agentTitle">Brimstone</span> <em>Lineups</em></h1></div>
     <div class="actions">
       <span id="count"></span>
+      <div class="menu"><button class="btn sm" id="btnAgents" type="button" aria-haspopup="true" aria-expanded="false" title="Choose an agent">Agents ▾</button><div class="menu-list" id="agentList" role="menu" hidden></div></div>
       <button class="btn sm" id="btnImport" type="button" title="Import lineups from a file or pasted JSON">Import…</button>
       <button class="btn sm" id="btnExport" type="button" title="Download lineups.json">Export</button>
       <button class="btn sm" id="btnCopy" type="button" title="Copy all lineups as JSON">Copy</button>
       <a class="btn sm" href="editor.html" style="text-decoration:none">✎ Editor</a>
     </div>
-  </header>
+  </div></header>
+<div class="wrap">
 
   <nav id="maps" class="maps" aria-label="Pick a map"></nav>
 
@@ -183,12 +185,11 @@ h1,h2,h3{margin:0;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 'use strict';
 
 /* ---------- settings ---------- */
-const AGENT = 'Brimstone';          // only lineups for this agent are shown (blank Agent counts as Brimstone)
 const DATA_URL = 'lineups.json';
 /* ---- timing rules (edit here if the game changes) ---- */
 const SPIKE  = 45;   // seconds from plant to detonation
 const DEFUSE = 7;    // seconds for a full defuse
-const BURN   = 7;    // how long the molly burns after it lands (Duration in lineups.json = air time only)
+let BURN = 7;    // how long the molly burns after it lands (Duration in lineups.json = air time only)
 // Earliest moment to fire so the molly is extinguished exactly when a full defuse can no longer finish:
 //   wait = SPIKE - DEFUSE - (air time + BURN)
 const waitFor = (l, defuse = DEFUSE) => l.Duration == null ? null : Math.max(0, SPIKE - defuse - (l.Duration + BURN));
@@ -299,6 +300,45 @@ async function copyText(text){
   }
 }
 
+/* ===== agents: which ability's lineups are shown (burn = seconds the effect lasts after landing; edit if the game changes) ===== */
+const AGENTS = {
+  Brimstone:{ability:'Incendiary',   burn:7},
+  Viper:    {ability:'Snake Bite',   burn:8},
+  Phoenix:  {ability:'Hot Hands',    burn:4},
+  Raze:     {ability:'Paint Shells', burn:0},    // bursts on impact, no lingering area
+  Killjoy:  {ability:'Nanoswarm',    burn:4.5}
+};
+const AGENT_KEY = 'brimstoneLineups.agent';
+function getAgent(){ try { const a = localStorage.getItem(AGENT_KEY); if (a && AGENTS[a]) return a; } catch(e){} return 'Brimstone'; }
+let AGENT = getAgent();
+BURN = AGENTS[AGENT].burn;
+const abilityName = () => AGENTS[AGENT].ability;
+function paintAgent(){
+  const t = document.getElementById('agentTitle'); if (t) t.textContent = AGENT;
+  document.title = AGENT + ' ' + (document.documentElement.dataset.suffix || 'Lineups');
+}
+function chooseAgent(a){
+  AGENT = a; BURN = AGENTS[a].burn;
+  try { localStorage.setItem(AGENT_KEY, a); } catch(e){}
+  paintAgent();
+}
+function setupAgentMenu(onChange){
+  const btn = document.getElementById('btnAgents'), list = document.getElementById('agentList');
+  if (!btn || !list) return;
+  const close = () => { list.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+  const open = () => {
+    list.replaceChildren(...Object.keys(AGENTS).map(a => h('button', {
+      type:'button', role:'menuitemradio', 'aria-checked':a === AGENT ? 'true' : 'false',
+      onclick:() => { close(); if (a !== AGENT){ chooseAgent(a); onChange(a); } }
+    }, h('span', {class:'ck'}, a === AGENT ? '✓' : ''), a, h('small', {}, AGENTS[a].ability))));
+    list.hidden = false; btn.setAttribute('aria-expanded', 'true');
+  };
+  btn.addEventListener('click', e => { e.stopPropagation(); list.hidden ? open() : close(); });
+  document.addEventListener('click', e => { if (!list.contains(e.target)) close(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  paintAgent();
+}
+
 /* Import / Export / Copy buttons (#btnImport, #btnExport, #btnCopy) + the import dialog */
 const DIALOG_CSS = `
 .dlg{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(580px,92vw)}
@@ -310,6 +350,13 @@ const DIALOG_CSS = `
 .drow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .drow.end{justify-content:flex-end}
 .dmsg{font-size:13px}.dmsg.bad{color:#ff8a94}.dmsg.ok{color:var(--ok,#5fe3a1)}
+.menu{position:relative}
+.menu-list{position:absolute;right:0;top:calc(100% + 6px);min-width:220px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px;z-index:60;box-shadow:0 12px 30px rgba(0,0,0,.55)}
+.menu-list[hidden]{display:none}
+.menu-list button{display:flex;width:100%;gap:8px;align-items:center;background:transparent;border:0;color:var(--text);padding:8px 10px;border-radius:5px;font:inherit;cursor:pointer;text-align:left}
+.menu-list button:hover,.menu-list button:focus-visible{background:var(--panel2);outline:none}
+.menu-list .ck{width:14px;color:var(--accent);font-weight:700}
+.menu-list small{margin-left:auto;color:var(--muted);font-size:12px}
 .btn.sm{padding:4px 10px;font-size:13px}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
 `;
@@ -558,9 +605,9 @@ function zoomEl(l){
 
 function clockEl(l, wait){
   const rows = SPIKE_CUES.map(c => ({t:c.t, label:c.label}));
-  rows.push({t:wait, label:'FIRE the molly — ' + cueText(wait), fire:true});
-  rows.push({t:wait + l.Duration, label:'Molly lands, starts burning'});
-  rows.push({t:wait + l.Duration + BURN, label:'Molly burn ends'});
+  rows.push({t:wait, label:'FIRE ' + abilityName() + ' — ' + cueText(wait), fire:true});
+  rows.push({t:wait + l.Duration, label:abilityName() + (BURN ? ' lands, starts burning' : ' lands and bursts')});
+  if (BURN) rows.push({t:wait + l.Duration + BURN, label:abilityName() + ' ends'});
   rows.sort((a,b) => a.t - b.t || (b.fire ? 1 : 0) - (a.fire ? 1 : 0));
   return h('div', {class:'clock'}, h('div', {class:'k'}, 'Spike clock (seconds after plant)'),
     ...rows.map(r => h('div', {class:'cr' + (r.fire ? ' fire' : '')}, h('span', {class:'t'}, fmt(r.t) + 's'), h('span', {}, r.label))));
@@ -581,10 +628,10 @@ function renderDetail(){
   const tl = wait == null ? null : h('div', {}, h('div', {class:'tl'},
       seg('tl-wait', wait, `Wait ${fmt(wait)}s`, 56),
       seg('tl-air', l.Duration, `Air ${fmt(l.Duration)}s`, 50),
-      seg('tl-burn', BURN, `Burn ${BURN}s`, 56),
+      BURN ? seg('tl-burn', BURN, `Burn ${fmt(BURN)}s`, 56) : null,
       seg('tl-def', DEFUSE, `Defuse ${DEFUSE}s`, 56)),
     clockEl(l, wait),
-    h('div', {class:'formula'}, `${SPIKE}s spike − ${DEFUSE}s defuse − (${fmt(l.Duration)}s air + ${BURN}s burn) = ${fmt(SPIKE - DEFUSE - l.Duration - BURN)}s after plant`));
+    h('div', {class:'formula'}, `${SPIKE}s spike − ${DEFUSE}s defuse − (${fmt(l.Duration)}s air${BURN ? ` + ${fmt(BURN)}s burn` : ''}) = ${fmt(SPIKE - DEFUSE - l.Duration - BURN)}s after plant`));
   box.replaceChildren(
     h('div', {class:'badges'},
       l.Site ? h('span', {class:'badge site', style:`--c:${siteColor(l.Site)}`}, /^[a-z]$/i.test(l.Site) ? 'Site ' + l.Site.toUpperCase() : l.Site) : null,
@@ -597,7 +644,7 @@ function renderDetail(){
         h('small', {}, wait == null ? 'add the air time' : 'after plant · assuming not halved'),
         wait == null ? null : h('small', {class:'cue'}, '🔊 ' + cueText(wait)),
         wait == null ? null : h('small', {}, `if halved: ${fmt(waitHalf)}s · ${cueText(waitHalf)}`)),
-      h('div', {class:'stat'}, h('div', {class:'k'}, 'Duration (air time)'), h('div', {class:'v'}, l.Duration == null ? '—' : fmt(l.Duration) + 's'), h('small', {}, 'fire → lands · then burns ' + BURN + 's')),
+      h('div', {class:'stat'}, h('div', {class:'k'}, 'Duration (air time)'), h('div', {class:'v'}, l.Duration == null ? '—' : fmt(l.Duration) + 's'), h('small', {}, 'fire → lands' + (BURN ? ' · then burns ' + fmt(BURN) + 's' : ''))),
       h('div', {class:'stat wide'}, h('div', {class:'k'}, 'Starting position'), h('div', {class:'v txt'}, l.Note || (l.OriginX != null ? 'Marked on the map (white diamond)' : '—')))),
     zoomEl(l), tl);
 }
@@ -629,8 +676,15 @@ setupDataTools({
   setList: list => { if (!saveStored(list)) toast('Browser storage is blocked — export to keep these', true); state.source = 'local'; useData(list); },
   notify: toast
 });
+function afterAgentChange(){
+  state.sel = null; state.site = 'All';
+  if (!onMap(state.mapName).length){ const m = state.maps.find(x => onMap(x.name).length); if (m) state.mapName = m.name; }
+  renderAll(); updateHash();
+}
+setupAgentMenu(afterAgentChange);
 // edits made in the editor (another tab) show up here straight away
 window.addEventListener('storage', e => {
+  if (e.key === AGENT_KEY){ chooseAgent(getAgent()); afterAgentChange(); return; }
   if (e.key !== STORE_KEY && e.key !== null) return;
   const l = loadStored();
   if (l){ state.source = 'local'; useData(l); } else location.reload();
